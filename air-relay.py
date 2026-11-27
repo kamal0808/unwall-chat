@@ -204,7 +204,7 @@ def route(job):
               '{"go":"new","name":"<2-4 word topic>","folder":"<one folder from the list, or topc if none fits>"} for work on a new topic\n'
               '{"go":"answer"} for a question about the overall picture or about what was decided or where something stands, which needs no work in a project')
     try:
-        out, _ = claude(prompt, os.path.join(DEV, "topc"), MODELS[job["settings"]["main"]], tools=False)
+        out, _ = claude(prompt, os.path.join(DEV, "topc"), "haiku", tools=False)
         r = json.loads(re.search(r"\{.*\}", out, re.S).group(0))
     except Exception:
         r = {}
