@@ -218,8 +218,7 @@ def target(sessions, sender, now, focus='', background=background, asking=asking
         if working(d):
             silent = now - (d.get('lastActivityAt') or 0)
             return asking(d) or STUCK < silent <= DAY
-        blocked = (d.get('postTurnSummary') or {}).get('status_category') == 'blocked'
-        return (idle(d) and (waiting(d) or blocked or never_started(d) or bool(d.get('interruptedAwaitingPerson')))
+        return (idle(d) and (waiting(d) or never_started(d) or bool(d.get('interruptedAwaitingPerson')))
                 and not background(d, now))
 
     if focus:
@@ -236,7 +235,9 @@ def target(sessions, sender, now, focus='', background=background, asking=asking
     asked = sorted((d for d in week if (d.get('postTurnSummary') or {}).get('status_category') == 'blocked'),
                    key=lambda d: d['lastFocusedAt'])
     failed = [d for d in others if never_started(d) and now - (d.get('lastActivityAt') or 0) <= WEEK]
-    ladder = fresh + failed + asked + newest(d for d in week if waiting(d))
+    # a blocked chat he has already opened comes last, else two of them send him back and forth forever
+    ladder = (fresh + failed + [d for d in asked if waiting(d)] + newest(d for d in week if waiting(d))
+              + [d for d in asked if not waiting(d)])
     return next((d for d in ladder if idle(d) and not background(d, now)), None)  # transcripts are read only as needed
 
 def plain(prompt):
@@ -429,7 +430,7 @@ def check():
     order = []
     while (t := target(rows, 'me', now, 'billmobi', asking=card)):
         order.append(t['cliSessionId']); rows.remove(t)
-    assert order == ['unread', 'seen-long-ago', 'seen-lately', 'card', 'silent', 'other'], order
+    assert order == ['unread', 'card', 'silent', 'other', 'seen-long-ago', 'seen-lately'], order
     ask = lambda name: json.dumps({'message': {'content': [{'type': 'tool_use', 'id': 'u1', 'name': name}]}},
                                   separators=(',', ':')).encode()
     assert unanswered(ask('AskUserQuestion')) and not unanswered(ask('Bash'))
@@ -467,7 +468,10 @@ def check():
     order = []
     while (t := target(rows, 'me', now, background=lambda d, now: d['cliSessionId'] == 'stale-bg')):
         order.append(t['cliSessionId']); rows.remove(t)
-    assert order == ['fresh', 'asked-long-ago', 'asked-lately', 'unread-old', 'unread-older'], order
+    assert order == ['fresh', 'unread-old', 'unread-older', 'asked-long-ago', 'asked-lately'], order
+    two = [me, w('a', -8, **blocked), w('b', -8, **blocked), w('c', -8, -20)]  # two seen-blocked chats and one unread
+    first = target(two, 'me', now)['cliSessionId']
+    assert first == 'c', first  # unread before blocked-and-seen
     with tempfile.TemporaryDirectory() as tmp:
         os.makedirs(tmp + '/a/b')
         keep, f = tmp + '/cache', tmp + '/a/b/local_1.json'
