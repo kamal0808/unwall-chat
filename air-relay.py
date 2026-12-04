@@ -345,6 +345,7 @@ def summarize(prompt):
         return claude(prompt, DEV, "haiku", tools=False, quick=True)[0]
 
 
+LAST_CHATS = []  # the chats list publish_desktop read last; the notes thread reuses it (two readers race on the jumper cache)
 CLIENT = re.compile(r"gostock|stockup|qbd|quickbooks|peoplewiz|dashoz|apricot|timey", re.I)
 
 
@@ -353,7 +354,7 @@ def note_loop():
     while not HALT.is_set():
         try:
             # client work (GoStock, PeopleWiz) stays off the free Gemini tier, which Google may learn from
-            publish_notes([c for c in desktop_chats() if not CLIENT.search(f'{c["project"]} {c["folder"]}')], budget=8)
+            publish_notes([c for c in LAST_CHATS if not CLIENT.search(f'{c["project"]} {c["folder"]}')], budget=8)
         except Exception as e:
             print("notes:", str(e)[:200], flush=True)
         HALT.wait(20)
@@ -399,6 +400,7 @@ def publish_desktop():
     while not HALT.is_set():
         try:
             chats = desktop_chats()
+            LAST_CHATS[:] = chats
             order, cfg = jumper_mod().jumper()  # Claude Jumper's project order, so the canvas picks the same next chat
             body = {"chats": [{k: v for k, v in c.items() if k != "cli"} for c in chats], "order": order, "aliases": cfg.get("aliases") or {}}
             h = hashlib.md5(json.dumps(body, sort_keys=True).encode()).hexdigest()
