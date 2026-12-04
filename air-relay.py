@@ -198,7 +198,7 @@ def last_reply(sid):
 HIST = {}
 
 
-def desk_turns(sid, keep=40):
+def desk_turns(sid, keep=60):
     """A desktop chat's recent conversation, Kamal's words and Claude's text only, from the end of its transcript."""
     files = glob.glob(os.path.join(HOME, ".claude/projects", "*", f"{sid}.jsonl")) if sid else []
     if not files:
@@ -209,7 +209,7 @@ def desk_turns(sid, keep=40):
         return mt, HIST[f][1]
     with open(f, "rb") as h:
         size = h.seek(0, 2)
-        h.seek(max(0, size - 2_000_000))
+        h.seek(max(0, size - 8_000_000))
         lines = h.read().decode("utf-8", "ignore").splitlines()
     turns = []
     for line in lines:

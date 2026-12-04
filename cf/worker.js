@@ -55,7 +55,7 @@ export class Box extends DurableObject {
       const {id, turns} = await body();
       if (!/^local_[\w-]+$/.test(id || '')) return json({error: 'bad id'}, 400);
       // one key per chat, kept under the 128 KB value limit
-      let t = (Array.isArray(turns) ? turns : []).slice(-40).map(x => ({role: x.role === 'user' ? 'user' : 'claude', text: String(x.text || '').slice(-3000)}));
+      let t = (Array.isArray(turns) ? turns : []).slice(-60).map(x => ({role: x.role === 'user' ? 'user' : 'claude', text: String(x.text || '').slice(-3000)}));
       while (t.length > 1 && JSON.stringify(t).length > 100000) t = t.slice(1);
       await this.ctx.storage.put('dt:' + id, t); return json({ok: true});
     }
