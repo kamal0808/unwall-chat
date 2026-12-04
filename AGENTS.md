@@ -4,10 +4,11 @@ This repo is the one-box chat Kamal talks to (live at https://unwall.kamalkhatwa
 
 ## What is where
 
-- `cf/public/canvas.html`: the canvas at `/canvas` (mascot in the middle, threads around it by folder, click the mascot to talk, the thread that needs Kamal jumps up). Same API as the chat page; `#mock` sends nothing.
+- `cf/public/canvas.html`: the canvas at `/canvas`: a mascot in the middle (click to record, click to send; `/api/one/hear` writes it down with Workers AI Whisper), Unwall threads and Kamal's desktop Claude chats around it by project (sub-chats hang off their parent), scroll zooms, drag pans. Whatever needs Kamal jumps up with a reply box. `#mock` sends nothing.
+- `cf/public/settings.html`: the one settings page; the chat view and the canvas both open it in a frame.
 - `cf/public/index.html`: the page (stream, input, bubble, right drawer with For you / Working / Earlier, thread panel, settings). Plain HTML and JS, no build step.
 - `cf/worker.js`: the Cloudflare Worker and its Durable Object `Box`: messages, threads, settings (models, goals, "yes, always" permissions), the mailbox the relay pulls from. Behind a key (`UNWALL_KEY`).
-- `air-relay.py`: the worker on Kamal's MacBook Air. Pulls each message, routes it (answer, existing thread, new thread in a `~/dev` folder), runs `claude -p` in that folder, sends receipts back. Installed as `~/.local/bin/unwall-air-relay.py`, run by launchd `com.kamal.unwall-relay` (`com.kamal.unwall-relay.plist`). Config in `~/.config/unwall/env` (never print it).
+- `air-relay.py`: the worker on Kamal's MacBook Air. Every 20 s it also publishes his desktop Claude chats of the last week (read through Claude Jumper's `~/.claude/hooks/next-chat.py`) and delivers messages into a running one with SendMessage, the way Jumper hands them on. Pulls each message, routes it (answer, existing thread, new thread in a `~/dev` folder), runs `claude -p` in that folder, sends receipts back. Installed as `~/.local/bin/unwall-air-relay.py`, run by launchd `com.kamal.unwall-relay` (`com.kamal.unwall-relay.plist`). Config in `~/.config/unwall/env` (never print it).
 - Older pieces from when this ran on the Mac mini: `server.mjs`, `one.mjs`, `index.html`, `home.html`, `mock.html`, `sessions.html`. Not live.
 
 ## How to ship a change
@@ -15,7 +16,7 @@ This repo is the one-box chat Kamal talks to (live at https://unwall.kamalkhatwa
 Before you install the relay or deploy: `git fetch` and merge `origin/main` into your branch. Then compare what is installed (`~/.local/bin/unwall-air-relay.py`) or live with your copy; if it has changes yours lacks, merge them in first. Shipping a stale copy has removed other threads' work (2026-11-27).
 
 - Page or Worker: edit under `cf/`, then deploy from the mini (wrangler is logged in there; don't install it on the Air):
-  `scp cf/worker.js mini:dev/unwall-cf/ && scp cf/public/index.html cf/public/canvas.html mini:dev/unwall-cf/public/ && ssh mini 'cd ~/dev/unwall-cf && PATH=/opt/homebrew/bin:$PATH npx -y wrangler@4.162.0 deploy'`
+  `scp cf/worker.js cf/wrangler.jsonc mini:dev/unwall-cf/ && scp cf/public/*.html mini:dev/unwall-cf/public/ && ssh mini 'cd ~/dev/unwall-cf && CLOUDFLARE_API_TOKEN=$(cat ~/.config/cloudflare/workers-token) CLOUDFLARE_ACCOUNT_ID=d38b2e19ccaed24b3a1813736b1a59b2 PATH=/opt/homebrew/bin:$PATH npx -y wrangler@4.162.0 deploy'` (the mini's wrangler login expired; the token works)
   Conversations live in the Durable Object, so a deploy loses nothing; Cloudflare can take a few minutes to switch the Durable Object to new code.
 - Relay: `cp air-relay.py ~/.local/bin/unwall-air-relay.py && launchctl kill SIGTERM gui/$(id -u)/com.kamal.unwall-relay`. It keeps taking messages until no thread is running, then exits, and launchd starts the new code. Never use `kickstart -k` from inside a thread: it waits for the relay, which waits for you.
 - Check `node --check cf/worker.js`, parse the page's script, and `python3 -c "import ast; ast.parse(open('air-relay.py').read())"` before deploying. A broken relay or page breaks the box Kamal would use to ask for the fix.
