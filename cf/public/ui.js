@@ -66,11 +66,11 @@
 .ui-stat span{font-size:12px;color:var(--muted,#888)}
 .ui-stat small{font-size:11px;color:var(--muted,#888)}
 .ui-bars{display:flex;flex-direction:column;gap:6px}
-.ui-bar{display:grid;grid-template-columns:minmax(60px,30%) 1fr auto;gap:8px;align-items:center;font-size:13px}
+.ui-bar{display:grid;grid-template-columns:minmax(60px,30%) 1fr minmax(4ch,auto);gap:8px;align-items:center;font-size:13px}
 .ui-bar .t{height:10px;border-radius:5px;background:color-mix(in srgb,var(--line,#ddd) 60%,transparent);overflow:hidden}
 .ui-bar .t i{display:block;height:100%;border-radius:5px;background:var(--accent,#c96442);transform-origin:left;animation:uiGrow .6s cubic-bezier(.2,.8,.2,1) both}
 @keyframes uiGrow{from{transform:scaleX(0)}}
-.ui-bar .v{font-variant-numeric:tabular-nums;color:var(--muted,#888)}
+.ui-bar .v{font-variant-numeric:tabular-nums;text-align:right;color:var(--muted,#888)}
 .ui-steps{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px}
 .ui-steps li{display:flex;gap:8px;align-items:center;font-size:14px}
 .ui-steps .ck{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--line,#ccc);display:grid;place-items:center;font-size:11px;flex:none}
