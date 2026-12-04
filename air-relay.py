@@ -6,7 +6,11 @@ Holds one request open to the Unwall box on Cloudflare (answered when there is a
 thread, using the Claude Code engine already installed here, in Kamal's real folders and tools.
 Idle cost is one sleeping HTTP request; Claude runs get low CPU priority.
 """
-import base64, glob, hashlib, importlib.util, json, os, re, signal, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, glob, hashlib, importlib.util, json, os, re, signal, socket, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
+
+# IPv6 to Cloudflare hangs for minutes on the home network while IPv4 answers at once; urllib has no fallback, so use IPv4
+_gai = socket.getaddrinfo
+socket.getaddrinfo = lambda *a, **k: [r for r in _gai(*a, **k) if r[0] == socket.AF_INET] or _gai(*a, **k)
 
 HOME = os.path.expanduser("~")
 IMG_DIR = os.path.join(HOME, ".cache/unwall-images")
