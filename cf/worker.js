@@ -19,6 +19,15 @@ export default {
       const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {audio: btoa(bin), language: 'en', initial_prompt: (url.searchParams.get('hint') || '').slice(0, 600)});
       return json({text: (r.text || '').trim()});
     }
+    // a live voice call with the mascot: the browser talks to Gemini Live with a one-use token, never the key
+    if (url.pathname === '/api/one/voice' && req.method === 'POST') {
+      if (!env.GEMINI_API_KEY) return json({error: 'no voice key yet'}, 503);
+      const now = Date.now(), iso = ms => new Date(now + ms).toISOString();
+      const r = await fetch('https://generativelanguage.googleapis.com/v1alpha/auth_tokens', {method: 'POST', headers: {'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY},
+        body: JSON.stringify({uses: 1, expireTime: iso(30 * 60e3), newSessionExpireTime: iso(2 * 60e3)})});
+      const t = await r.json().catch(() => ({}));
+      return t.name ? json({token: t.name, model: env.GEMINI_LIVE_MODEL || 'gemini-3.8-live'}) : json({error: 'token failed', status: r.status}, 502);
+    }
     return env.BOX.get(env.BOX.idFromName('kamal')).fetch(req);
   },
 };

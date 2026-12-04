@@ -75,7 +75,7 @@ button { font: inherit; color: inherit; }
 @keyframes pulse { 50% { opacity: .3 } }
 
 /* the mascot sits where the middle of the canvas is, kept on screen */
-#me { position: fixed; left: 50%; top: 50%; z-index: 4; width: 116px; height: 116px; margin: -58px 0 0 -58px; border: 0; padding: 0; background: none; cursor: pointer; transition: transform .2s; --lvl: 0; }
+#me { border-radius: 50%; position: fixed; left: 50%; top: 50%; z-index: 4; width: 116px; height: 116px; margin: -58px 0 0 -58px; border: 0; padding: 0; background: none; cursor: pointer; transition: transform .2s; --lvl: 0; }
 #world.live ~ #me { transition: none; }
 #me:focus-visible { outline: 3px solid var(--accent); outline-offset: 6px; border-radius: 50%; }
 body.focused #me { left: 50% !important; top: calc(100% - 78px) !important; width: 92px; height: 92px; margin: -46px 0 0 -46px; }
@@ -136,6 +136,11 @@ details.full summary { cursor: pointer; color: var(--muted); font-size: 13px; mi
 .turn.you { align-self: flex-end; margin: 14px 0 8px auto; max-width: 85%; width: fit-content; background: var(--bubble); border-radius: 14px 14px 4px 14px; padding: 8px 12px; white-space: pre-wrap; font-size: 14px; }
 .turn.claude { margin-bottom: 6px; }
 .brief { display: flex; gap: 8px; margin-top: 8px; }
+#me.waiting, #me.ringing { animation: callme 1.8s ease-in-out infinite; }
+@keyframes callme { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } 50% { box-shadow: 0 0 0 18px transparent; } }
+body.oncall #me { box-shadow: 0 0 0 4px var(--ok); animation: none; }
+#hangup { display: none; position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 8; background: var(--bad); border-color: var(--bad); color: #fff; }
+body.oncall #hangup { display: inline-flex; }
 </style>
 </head>
 <body>
@@ -144,12 +149,12 @@ details.full summary { cursor: pointer; color: var(--muted); font-size: 13px; mi
   <a href="/">chat view</a>
   <button class="nextbtn" id="nextBtn" hidden></button>
   <span class="stats" id="stats"></span>
-  <button class="icon" id="voice" title="Mascot reads answers out loud"></button><button class="icon" id="gear" aria-label="Settings" title="Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <button class="icon" id="typeBtn" aria-label="Type instead" title="Type instead">⌨</button><button class="icon" id="voice" title="Mascot reads answers out loud"></button><button class="icon" id="gear" aria-label="Settings" title="Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </div>
 
 <div id="world"><div id="stage"><svg id="wires"><g id="base"></g><g id="nextg"></g><g id="routes"></g></svg></div></div>
 
-<button id="me" aria-label="Talk to Unwall: click to start listening, click again to send">
+<button id="me" aria-label="Call Unwall: tap to talk, tap again to hang up">
   <svg viewBox="0 0 120 120" aria-hidden="true">
     <circle class="ring" cx="60" cy="60" r="52"/><circle class="ring r2" cx="60" cy="60" r="52"/>
     <path class="body" d="M60 8c30 0 52 20 52 50 0 32-20 54-52 54S8 90 8 58C8 28 30 8 60 8z"/>
@@ -160,6 +165,7 @@ details.full summary { cursor: pointer; color: var(--muted); font-size: 13px; mi
   </svg>
 </button>
 <div id="says" role="status" aria-live="polite"></div>
+<button id="hangup" class="btn">End call</button>
 <form id="ask" hidden aria-label="Talk to Unwall">
   <div class="reply"><textarea id="aText" rows="1" placeholder="Say it or type it" aria-label="Your message"></textarea><button type="button" class="mic" data-for="aText" aria-label="Record with this page" title="Record with this page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="btn primary">Send</button></div>
   <div class="brief"><button type="button" class="btn" id="briefMe">Brief me on everything</button></div>
@@ -417,7 +423,10 @@ const mood = m => { $('me').classList.toggle('listening', m === 'listening'); $(
 // like Claude Jumper moving him on send: after he deals with one chat, the next one opens; never on its own
 function openNextSoon(ms = 450) { setTimeout(() => { const n = nextUp(); if (n && !focus && mode === 'idle' && $('ask').hidden) jump(n) }, ms) }
 $('nextBtn').onclick = () => { const n = nextUp(); if (n) jump(n) };
-const idleHint = () => !focus && mode === 'idle' && !pending && !$('says').innerHTML && say('<span class="hint">Click me to talk</span>');
+const idleHint = () => { if (focus || mode !== 'idle' || pending || $('says').innerHTML || window.callOn?.()) return;
+  const n = queue().filter(x => x.kind !== 'claude').length;
+  $('me').classList.toggle('waiting', n > 0);
+  say(n ? `I've got ${n} thing${n > 1 ? 's' : ''} for you.<br><span class="hint">Tap me and I'll talk you through them</span>` : '<span class="hint">Tap me to talk</span>') };
 
 let mode = 'idle', rec, chunks = [], started = 0, into = null, audio;
 // the mic fills the box; Kamal reads it and presses Send
@@ -573,7 +582,10 @@ $('fText').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftK
 $('fReply').onsubmit = e => { e.preventDefault(); const t = $('fText').value.trim(); if (t) send(t) };
 function openAsk() { if (focus) return $('fText').focus(); say(''); $('ask').hidden = false; apply(); $('aText').focus() }
 function closeAsk() { if (mode === 'listening' && into?.id === 'aText') stopListening(false); $('ask').hidden = true }
-$('me').onclick = () => $('ask').hidden ? openAsk() : (mode === 'listening' ? stopListening(true) : closeAsk());
+// the mascot is a phone: tap to call, tap again to hang up; typing is the keyboard button
+$('me').onclick = () => window.callOn?.() ? endCall() : (!$('ask').hidden ? closeAsk() : startCall());
+$('typeBtn').onclick = () => $('ask').hidden ? openAsk() : closeAsk();
+$('hangup').onclick = () => endCall();
 document.addEventListener('click', e => {
   const m = e.target.closest('.mic');
   if (!m || mode === 'hearing') return;
@@ -597,6 +609,7 @@ $('gear').onclick = () => { $('settings').innerHTML = '<iframe src="/settings.ht
 addEventListener('message', e => { if (e.origin === location.origin && e.data === 'unwall-close-settings') $('settings').classList.remove('open') });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
+    if (window.callOn?.()) return endCall();
     if ($('settings').classList.contains('open')) return $('settings').classList.remove('open');
     if (mode === 'listening') return stopListening(false);
     if (!$('ask').hidden) return closeAsk();
@@ -692,6 +705,7 @@ function mockFetch(u, o = {}) {
   const push = x => { M.stream.push({id: ++M.seq, at: Date.now(), ...x}); return M.seq };
   if (u.startsWith('/api/one?')) return ok({stream: M.stream.filter(x => x.id > +new URLSearchParams(u.split('?')[1]).get('after')), threads: structuredClone(M.threads), airOnline: true, seen: M.seen, dseen: M.dseen, desk: M.desk.map(c => ({...c, last: undefined})), deskAt: 1, jorder: {order: ['billmobi', 'gostock', 'peoplewiz', 'claude jumper', 'topc'], aliases: {}}, settings: {}});
   if (u.startsWith('/api/one/hear')) return ok({text: 'Billmobi: check the printer queue'});
+  if (u === '/api/one/voice') return rawFetch(u, o);  // a real call even on mock data
   if (u === '/api/one/seen') { const b = JSON.parse(o.body); M.seen.push(...(b.ids || [])); Object.assign(M.dseen, b.desktop || {}); return ok({ok: true}) }
   if (u.startsWith('/api/one/desktop/')) { const c = M.desk.find(c => c.id === decodeURIComponent(u.split('/').pop())); return ok({chat: c, turns: [1, 2, 3, 4].flatMap(i => [{role: 'user', text: `Step ${i} for ${c.title}?`}, {role: 'claude', text: `Step ${i} done.\n\n- checked it\n- nothing else open`}])}) }
   if (u.startsWith('/api/one/thread/')) { const t = M.threads[u.split('/').pop()]; return ok({thread: t, turns: [{role: 'user', text: t.last || 'Look into ' + t.name}, {role: 'claude', text: RICH[t.id] || `**${t.name}**\n\n${t.receipt || 'Working on it.'}\n\n- checked the files\n- ran it once on the mini`}]}) }
@@ -715,5 +729,6 @@ if (MOCK) { const b = document.createElement('div'); b.className = 'mockbar'; b.
 
 poll();
 </script>
+<script src="/call.js"></script>
 </body>
 </html>
