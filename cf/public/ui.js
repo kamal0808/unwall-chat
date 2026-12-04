@@ -14,7 +14,7 @@
       return `<div class="ui-bars">${(b.items || []).map(i => `<div class="ui-bar"><span class="l">${esc(i.label)}</span><span class="t"><i style="width:${Math.max(2, (+i.value || 0) / max * 100)}%"></i></span><span class="v">${num(i.value)}${esc(b.unit || '')}</span></div>`).join('')}</div>` },
     steps: b => `<ol class="ui-steps">${(b.items || []).map(i => `<li class="${i.done ? 'done' : ''}"><span class="ck">${i.done ? '✓' : ''}</span>${esc(i.text ?? i)}</li>`).join('')}</ol>`,
     choices: b => `<div class="ui-choices">${(b.options || []).map((o, i) => { o = typeof o === 'string' ? {label: o} : o;
-      return `<button class="ui-btn${o.rec || (!i && b.options.length < 3) ? ' primary' : ''}" ${say(o.say || o.label)}><b>${esc(o.label)}</b>${o.note ? `<small>${esc(o.note)}</small>` : ''}</button>` }).join('')}</div>`,
+      return `<button class="ui-btn${o.rec || (!i && b.options.length < 3) ? ' primary' : ''}" ${say(o.say || o.label)}${o.to ? ` data-to="${esc(o.to)}"` : ''}><b>${esc(o.label)}</b>${o.note ? `<small>${esc(o.note)}</small>` : ''}</button>` }).join('')}</div>`,
     input: b => `<form class="ui-input" data-prefix="${esc(b.say || (b.label ? b.label + ': ' : ''))}"><label>${esc(b.label || '')}<input name="v" placeholder="${esc(b.placeholder || '')}" value="${esc(b.value || '')}"></label><button class="ui-btn primary">${esc(b.button || 'Send')}</button></form>`,
     image: b => safeUrl(b.src) ? `<figure class="ui-media"><img src="${safeUrl(b.src)}" alt="${esc(b.alt || b.caption || 'Image')}" loading="lazy">${b.caption ? `<figcaption>${esc(b.caption)}</figcaption>` : ''}</figure>` : '',
     video: b => safeUrl(b.src) ? `<figure class="ui-media"><video src="${safeUrl(b.src)}" controls playsinline preload="metadata"></video>${b.caption ? `<figcaption>${esc(b.caption)}</figcaption>` : ''}</figure>` : '',
@@ -47,13 +47,15 @@
   function fire(el, words) {
     const box = el.closest('.ui-block');
     box?.querySelectorAll('button, input').forEach(x => x.disabled = true);
+    el.classList?.add('ui-picked');
     box?.classList.add('ui-sent');
-    document.dispatchEvent(new CustomEvent('unwall-say', {detail: {words, el}}));
+    document.dispatchEvent(new CustomEvent('unwall-say', {detail: {words, el, to: el.dataset?.to || null}}));
   }
 
   const css = `
 .ui-block{margin:12px 0;animation:uiIn .35s cubic-bezier(.2,.8,.2,1) both}
 .ui-block.ui-sent{opacity:.55}
+.ui-block.ui-sent .ui-picked{opacity:1;outline:2px solid var(--accent,#c96442);outline-offset:2px}
 @keyframes uiIn{from{opacity:0;transform:translateY(6px)}}
 .ui-title{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#888);margin:0 0 6px}
 .ui-table{overflow-x:auto;border:1px solid var(--line,#ddd);border-radius:12px}

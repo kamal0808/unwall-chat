@@ -90,6 +90,8 @@ body.focused #me { left: 50% !important; top: calc(100% - 78px) !important; widt
 #me.listening .ring { opacity: .6; animation: ripple 1.4s ease-out infinite; }
 #me.listening .ring.r2 { animation-delay: .7s; }
 #me.listening .mouth { opacity: 0; }
+#me.talking .mouth { transform-box: fill-box; transform-origin: center; animation: talk .28s ease-in-out infinite alternate; }
+@keyframes talk { to { transform: scaleY(2.4); } }
 #me.listening .o { opacity: 1; transform: scale(calc(.6 + var(--lvl) * 1.2)); }
 #me.thinking .pupil { animation: look 1.6s ease-in-out infinite; }
 @keyframes bob { 50% { transform: translateY(-4px) } }
@@ -133,6 +135,7 @@ details.full { margin-top: 12px; border-top: 1px solid var(--line); padding-top:
 details.full summary { cursor: pointer; color: var(--muted); font-size: 13px; min-height: 32px; display: flex; align-items: center; }
 .turn.you { align-self: flex-end; margin: 14px 0 8px auto; max-width: 85%; width: fit-content; background: var(--bubble); border-radius: 14px 14px 4px 14px; padding: 8px 12px; white-space: pre-wrap; font-size: 14px; }
 .turn.claude { margin-bottom: 6px; }
+.brief { display: flex; gap: 8px; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -141,7 +144,7 @@ details.full summary { cursor: pointer; color: var(--muted); font-size: 13px; mi
   <a href="/">chat view</a>
   <button class="nextbtn" id="nextBtn" hidden></button>
   <span class="stats" id="stats"></span>
-  <button class="icon" id="gear" aria-label="Settings" title="Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <button class="icon" id="voice" title="Mascot reads answers out loud"></button><button class="icon" id="gear" aria-label="Settings" title="Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </div>
 
 <div id="world"><div id="stage"><svg id="wires"><g id="base"></g><g id="nextg"></g><g id="routes"></g></svg></div></div>
@@ -159,6 +162,7 @@ details.full summary { cursor: pointer; color: var(--muted); font-size: 13px; mi
 <div id="says" role="status" aria-live="polite"></div>
 <form id="ask" hidden aria-label="Talk to Unwall">
   <div class="reply"><textarea id="aText" rows="1" placeholder="Say it or type it" aria-label="Your message"></textarea><button type="button" class="mic" data-for="aText" aria-label="Record with this page" title="Record with this page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="btn primary">Send</button></div>
+  <div class="brief"><button type="button" class="btn" id="briefMe">Brief me on everything</button></div>
   <p class="hint">Tap right ⌘ to dictate with Phusphus · Enter sends · Esc closes</p>
 </form>
 <div class="legend" aria-label="What the tags mean"><span style="--k:var(--accent)">next for you</span><span style="--k:var(--warn)">asks you</span><span style="--k:var(--accent)">new reply</span><span style="--k:var(--ok)">unread</span></div>
@@ -409,7 +413,7 @@ function say(html, ms) {
   $('says').innerHTML = html;
   if (ms) sayTimer = setTimeout(() => { $('says').innerHTML = '' }, ms);
 }
-const mood = m => { $('me').classList.toggle('listening', m === 'listening'); $('me').classList.toggle('thinking', m === 'thinking') };
+const mood = m => { $('me').classList.toggle('listening', m === 'listening'); $('me').classList.toggle('thinking', m === 'thinking'); $('me').classList.toggle('talking', m === 'talking') };
 // like Claude Jumper moving him on send: after he deals with one chat, the next one opens; never on its own
 function openNextSoon(ms = 450) { setTimeout(() => { const n = nextUp(); if (n && !focus && mode === 'idle' && $('ask').hidden) jump(n) }, ms) }
 $('nextBtn').onclick = () => { const n = nextUp(); if (n) jump(n) };
@@ -455,7 +459,12 @@ function meter(stream) {
   } catch {}
 }
 
-async function send(text) {
+async function send(text, to) {
+  if (to) {  // a briefing button answers one exact chat; the briefing stays open
+    const body = /^local_/.test(to) ? {text, desktop: to} : {text: `> (from Unwall's briefing)\n\n${text}`, quote: to};
+    say(`${esc(text)}<br><span class="hint">→ ${esc(/^local_/.test(to) ? deskById(to)?.title || 'chat' : threads[to]?.name || 'thread')}</span>`, 5000);
+    await post('/api/one', body); return setTimeout(poll, 200);
+  }
   const it = focus?.item, body = {text};
   if (it?.kind === 'desk') body.desktop = it.desk;
   else if (it?.thread) {
@@ -472,12 +481,25 @@ async function send(text) {
 }
 
 // a button or box inside an answer replies to that chat, like typing it
-document.addEventListener('unwall-say', e => send(e.detail.words));
+document.addEventListener('unwall-say', e => send(e.detail.words, e.detail.to));
 document.addEventListener('unwall-change', () => { $('fText').value = 'Change it: '; grow(); $('fText').focus() });
 
 // the whole conversation, oldest first; scroll up to read back
 const cleanYou = t => t.split(/Kamal's (?:new )?message:\s*/i).pop().replace(/^(> .*\n?)+\n*/, '').replace(/\n*\(Said by Kamal in Unwall's canvas[\s\S]*$/, '').trim();
 const convo = turns => turns.map(x => x.role === 'user' ? `<div class="turn you">${esc(cleanYou(x.text).slice(-1200))}</div>` : `<div class="turn claude">${md(x.text)}</div>`).join('');
+
+// the mascot talks: its sentences are read out, the components stay on screen
+let voiceOn = (() => { try { return localStorage.getItem('unwall-voice') !== 'off' } catch { return true } })();
+function speak(text) {
+  if (!voiceOn || !window.speechSynthesis) return;
+  const words = uiStrip(text).replace(/^(RECEIPT|NEXT|CHOICES):.*$/gm, '').replace(/[*_`#>|]/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').trim();
+  if (!words) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(words.slice(0, 1200));
+  u.voice = speechSynthesis.getVoices().find(v => /en-IN/.test(v.lang)) || speechSynthesis.getVoices().find(v => /^en/.test(v.lang)) || null;
+  u.rate = 1.05; mood('talking'); u.onend = () => mood(); speechSynthesis.speak(u);
+}
+const drawVoice = () => { $('voice').textContent = voiceOn ? '🔊' : '🔇'; $('voice').setAttribute('aria-label', voiceOn ? 'Mute the mascot' : 'Let the mascot talk') };
 
 // ---------- the card that jumps out ----------
 const deskById = id => desk.find(c => c.id === id);
@@ -494,7 +516,7 @@ async function jump(item) {
   const isDesk = item.kind === 'desk', c = isDesk ? deskById(item.desk) || {} : null, t = isDesk ? {} : threads[item.thread] || {};
   const project = isDesk ? c.project || short(c.folder) : short(t.folder);
   $('focus').style.setProperty('--c', item.kind === 'claude' ? 'var(--accent)' : colour(project));
-  $('fTitle').textContent = item.kind === 'claude' ? 'Answer' : isDesk ? c.title : t.name || 'Thread';
+  $('fTitle').textContent = item.kind === 'claude' ? (item.brief ? 'Unwall: your briefing' : 'Unwall') : isDesk ? c.title : t.name || 'Thread';
   const state = isDesk ? c.state : t.state;
   $('fMeta').textContent = item.kind === 'claude' ? '' : `${project}${isDesk ? ' · Claude app' : ''} · ${{done: 'done', failed: 'failed', needs: 'waiting on you', asked: 'asked you', new: 'new reply', working: 'working', queued: 'queued', quiet: 'quiet'}[state] || ''}`;
   $('fDot').parentElement.className = `st-${item.kind === 'claude' ? 'done' : state}`;
@@ -534,6 +556,7 @@ async function jump(item) {
 }
 function closeFocus(pause) {
   if (!focus) return;
+  window.speechSynthesis?.cancel();
   const f = $('focus'), toEl = els[keyOf(focus.item)]?.getBoundingClientRect(), now = f.getBoundingClientRect();
   focus = null;
   if (mode === 'idle' && !pending) say('');
@@ -560,6 +583,9 @@ $('aText').addEventListener('input', e => { const t = e.target; t.style.height =
 $('aText').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('ask').requestSubmit() } });
 $('ask').onsubmit = e => { e.preventDefault(); const t = $('aText').value.trim(); if (t) { $('aText').value = ''; send(t) } };
 $('fClose').onclick = () => closeFocus(true);
+$('briefMe').onclick = () => send('Brief me: what needs me right now?');
+$('voice').onclick = () => { voiceOn = !voiceOn; try { localStorage.setItem('unwall-voice', voiceOn ? 'on' : 'off') } catch {} if (!voiceOn) speechSynthesis?.cancel(); drawVoice() };
+drawVoice();
 $('fActs').onclick = e => {
   if (!focus) return;
   const it = focus.item, a = e.target.dataset.act, c = e.target.dataset.cross;
@@ -604,7 +630,7 @@ async function poll() {
         mood();
         if (a.kind === 'ack' && a.desktop) { routes.push({key: 'd:' + a.desktop, at: Date.now()}); say(`Sent to <b>${esc(a.title || deskById(a.desktop)?.title)}</b> in the Claude app`, 5000) }
         else if (a.kind === 'ack') { routes.push({key: 't:' + a.thread, at: Date.now()}); say(`Sent to <b>${esc(threads[a.thread]?.name)}</b>${a.fresh ? ' (new thread)' : a.reopened ? ' (reopened)' : ''}`, 5000) }
-        else say('I answered that myself ↑', 3000);
+        else { say(''); jump(a); speak(a.text) }
         pending = null;
       } else if (Date.now() - pending.at > 60000 && !airOnline) { mood(); say('Your Mac is offline: it goes out when it wakes.', 6000); pending = null }
     }
@@ -671,6 +697,7 @@ function mockFetch(u, o = {}) {
   if (u.startsWith('/api/one/thread/')) { const t = M.threads[u.split('/').pop()]; return ok({thread: t, turns: [{role: 'user', text: t.last || 'Look into ' + t.name}, {role: 'claude', text: RICH[t.id] || `**${t.name}**\n\n${t.receipt || 'Working on it.'}\n\n- checked the files\n- ran it once on the mini`}]}) }
   if (u === '/api/one') {
     const b = JSON.parse(o.body), re = push({kind: 'you', text: b.text, thread: b.quote, desktop: b.desktop});
+    if (/brief me/i.test(b.text)) { setTimeout(() => push({kind: 'claude', re, brief: true, text: 'Billmobi first. The printer is with Papa, and that chat wants a test sticker before you call it done.\n\n' + ui({type: 'choices', options: [{label: 'Print a test now', to: 'local_p4', say: 'Yes, print a test sticker now', rec: true}, {label: 'Papa will test', to: 'local_p4', say: 'Papa will test it himself, close this out'}]}) + 'GoStock next. Dan wants live support on the per-shipment bills, and QBD is green.\n\n' + ui({type: 'choices', options: [{label: 'Ship QBD', to: 'local_p2', say: 'Ship it to staging', rec: true}, {label: 'Wait for Dan', to: 'local_p1', say: 'Hold until Dan confirms'}]}) + ui({type: 'choices', options: [{label: 'Next', say: 'Brief me: the next projects'}]})}), 1500); return ok({ok: true}) }
     setTimeout(() => {
       if (b.desktop) return push({kind: 'ack', desktop: b.desktop, re});
       const hit = b.quote || Object.values(M.threads).find(t => b.text.toLowerCase().includes(t.name.split(' ')[0].toLowerCase()))?.id;

@@ -347,7 +347,8 @@ def overview(job, all_sessions):
 
 
 STOP = set("the and for with that this have from here there what when will would could should about into your just like need want lets let's start continue project thread please make work working".split())
-OVERVIEW = re.compile(r"\b(how many|what'?s (running|waiting|open|pending|going on)|what is (running|waiting|open|pending)|which (threads|sessions)|where did (we|i) leave|what did we decide)\b", re.I)
+BRIEF = re.compile(r"\b(brief me|catch me up|what needs me|what'?s (up|next|new)|what should i (do|look at)|go through (them|everything|it all))\b", re.I)
+OVERVIEW = re.compile(r"\b(brief me|catch me up|what needs me|what'?s (up|next|new)|what should i (do|look at)|go through (them|everything|it all)|how many|what'?s (running|waiting|open|pending|going on)|what is (running|waiting|open|pending)|which (threads|sessions)|where did (we|i) leave|what did we decide)\b", re.I)
 
 
 def words(text):
@@ -403,9 +404,45 @@ def answer(job):
               "then the TOPC brain (Basic Memory, project \"topc\"). If none has it, say so in one line.\n\n"
               f"The whole picture right now:\n{overview(job, sessions)}\n\nRecent conversation here:\n{recent(job)}\n\n"
               f"Past conversations whose titles match:\n{notes or '(none)'}\n\nKamal's question: {job['text']}" + guidance(job))
+    if BRIEF.search(job["text"]):
+        prompt = briefing(job)
     out, _ = claude(prompt, os.path.join(DEV, "topc"), MODELS[job["settings"]["main"]], append=UI_GUIDE)
-    event(kind="claude", text=out.strip(), re=job["re"],
+    event(kind="claude", text=out.strip(), re=job["re"], brief=bool(BRIEF.search(job["text"])),
           sessions=[{"title": s["title"], "cli": s["cli"], "cwd": s["cwd"], "active": s["active"]} for s in past[:3]])
+
+
+def briefing(job):
+    """Unwall talking Kamal through everything that waits on him, a project at a time, like a person would."""
+    now, m = time.time() * 1000, jumper_mod()
+    order = m.jumper()[0]
+    items = []
+    for t in job["threads"]:
+        if t.get("closed"):
+            continue
+        if t.get("state") == "needs" or (t.get("receipt") and now - int(t["id"], 16) < 2 * 864e5):
+            items.append((short_project(t["folder"]), f'- thread id {t["id"]} "{t["name"]}": ' + (f'asks: {t["ask"][:300]}' if t.get("ask") else f'done: {t.get("receipt", "")[:300]}')))
+    for c in job.get("desk") or []:
+        if c["state"] in ("asked", "new") and now - c["active"] < 3 * 864e5:
+            items.append((c["project"] or short_project(c["folder"]), f'- desktop chat id {c["id"]} "{c["title"]}" ({c["state"]}): ' + (c.get("needs") or c.get("summary") or "")[:300]))
+    rank = lambda p: next((i for i, k in enumerate(order) if k in p.lower()), len(order))
+    groups = {}
+    for p, line in items:
+        groups.setdefault(p or "other", []).append(line)
+    listing = "\n\n".join(f"{p}:\n" + "\n".join(ls) for p, ls in sorted(groups.items(), key=lambda g: rank(g[0]))) or "(nothing waits on him)"
+    return ("You are Unwall, the face in the middle of Kamal's screen. He asked you to brief him so he doesn't have to open every chat. "
+            "Talk like a friend who has read them all: short spoken sentences, no headings, no report.\n"
+            "Go project by project, most important first (the order below already is). Cover at most 3 projects now. For each, say in one or two "
+            "sentences what happened and what it needs from him, then give a choices block for that project. Each option answers one chat: "
+            'put that chat\'s id in "to" (the thread id or the local_... desktop chat id) and the exact words to send it in "say", written as Kamal would say them. '
+            'Only offer what he can decide now; skip items that need nothing from him, or merge them into one line like "three more just finished, nothing needed". '
+            'End with one choices block: {"label": "Next", "say": "Brief me: the next projects"} if more projects are left.\n'
+            "Don't put a RECEIPT, NEXT or CHOICES line; just the sentences and the ui blocks.\n\n"
+            f"What waits on him, grouped by project:\n{listing}\n\nRecent conversation here (don't repeat what you already covered):\n{recent(job)}\n\n"
+            f"Kamal said: {job['text']}")
+
+
+def short_project(folder):
+    return os.path.basename(str(folder or "").rstrip("/")) or "other"
 
 
 def brief(job):
