@@ -294,7 +294,8 @@ addEventListener('gesturestart', e => { e.preventDefault(); gScale = 1 });
 addEventListener('gesturechange', e => { if (focus) return; e.preventDefault(); live(); zoomAt(e.clientX || innerWidth / 2, e.clientY || innerHeight / 2, e.scale / gScale); gScale = e.scale });
 const ptrs = new Map();
 let pinch = 0, moved = 0;
-$('world').addEventListener('pointerdown', e => { if (e.target.closest('.card')) return; ptrs.set(e.pointerId, [e.clientX, e.clientY]); $('world').setPointerCapture(e.pointerId); $('world').classList.add('drag', 'live'); moved = 0 });
+// every press starts uncounted, or one drag would leave all later card clicks ignored
+$('world').addEventListener('pointerdown', e => { moved = 0; if (e.target.closest('.card')) return; ptrs.set(e.pointerId, [e.clientX, e.clientY]); $('world').setPointerCapture(e.pointerId); $('world').classList.add('drag', 'live') });
 $('world').addEventListener('pointermove', e => {
   if (!ptrs.has(e.pointerId)) return;
   const [ox, oy] = ptrs.get(e.pointerId);
