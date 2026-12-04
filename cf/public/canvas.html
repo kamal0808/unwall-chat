@@ -221,7 +221,7 @@ const rank = x => ['ask', 'cross'].includes(x.kind) || x.asked ? 0 : Date.now() 
 const projOf = x => x.kind === 'claude' ? null : x.kind === 'desk' ? (deskById(x.desk)?.project || short(deskById(x.desk)?.folder)) : short(threads[x.thread]?.folder);
 function prio(x) {
   const p = projOf(x), o = jorder.order || [];
-  if (p === null) return -1;
+  if (p === null) return Date.now() - x.at < 9e5 ? -1 : o.length + 1;  // a fresh answer to what he just asked goes first; old ones last
   const t = String(p).toLowerCase(), i = o.findIndex(k => t.includes(k) || (jorder.aliases?.[k] || []).some(w => t.includes(w)));
   return i < 0 ? o.length : i;
 }
