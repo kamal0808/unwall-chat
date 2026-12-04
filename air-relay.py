@@ -209,7 +209,7 @@ def route(job):
     if pinned and len(text.split()) <= 12:  # a short follow-up in Reply mode
         return {"go": "thread", "id": pinned["id"]}
     folders = [d for d in os.listdir(DEV) if os.path.isdir(os.path.join(DEV, d)) and not d.startswith((".", "_"))]
-    folder = next((d for d in sorted(folders, key=len, reverse=True) if len(d) > 3 and d.lower() in text.lower()), "unwall-chat" if re.search(r"\\b(unwall|threads?|sidebar|for you|bubble|the box)\\b", text, re.I) else "topc")
+    folder = next((d for d in sorted(folders, key=len, reverse=True) if len(d) > 3 and d.lower() in text.lower()), "unwall-chat" if re.search(r"\b(unwall|threads?|sidebar|for you|bubble|the box)\b", text, re.I) else "topc")
     return {"go": "new", "name": " ".join(text.split()[:4]), "folder": folder}
 
 
