@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#c96442">
+<link rel="icon" href="/icon.svg">
 <title>Unwall Canvas</title>
 <style>
 :root {
@@ -149,7 +152,7 @@ body.oncall #hangup { display: inline-flex; }
   <a href="/">chat view</a>
   <button class="nextbtn" id="nextBtn" hidden></button>
   <span class="stats" id="stats"></span>
-  <button class="icon" id="typeBtn" aria-label="Type instead" title="Type instead">⌨</button><button class="icon" id="voice" title="Mascot reads answers out loud"></button><button class="icon" id="gear" aria-label="Settings" title="Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <button class="icon" id="typeBtn" aria-label="Type instead" title="Type instead"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button><button class="icon" id="voice" title="Mascot reads answers out loud"></button><button class="icon" id="gear" aria-label="Settings" title="Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </div>
 
 <div id="world"><div id="stage"><svg id="wires"><g id="base"></g><g id="nextg"></g><g id="routes"></g></svg></div></div>
@@ -706,6 +709,13 @@ function mockFetch(u, o = {}) {
   if (u.startsWith('/api/one?')) return ok({stream: M.stream.filter(x => x.id > +new URLSearchParams(u.split('?')[1]).get('after')), threads: structuredClone(M.threads), airOnline: true, seen: M.seen, dseen: M.dseen, desk: M.desk.map(c => ({...c, last: undefined})), deskAt: 1, jorder: {order: ['billmobi', 'gostock', 'peoplewiz', 'claude jumper', 'topc'], aliases: {}}, settings: {}});
   if (u.startsWith('/api/one/hear')) return ok({text: 'Billmobi: check the printer queue'});
   if (u === '/api/one/voice') return rawFetch(u, o);  // a real call even on mock data
+  if (u === '/api/one/notes') return ok({notes: {
+    local_p4: {stands: 'The printer is at Papa’s shop and prints 50x30 stickers cleanly on build 1.1.17.', open: ['Print a test sticker now, or let Papa test it himself?', 'Turn on the Ramu bridge for Vyapar photos?'],
+      media: [{kind: 'image', url: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><rect width="300" height="200" fill="#f3efe6"/><rect x="40" y="40" width="220" height="120" rx="10" fill="#fff" stroke="#c96442" stroke-width="3"/><text x="150" y="95" font-size="20" text-anchor="middle" font-family="sans-serif">Shree Ganesh Kirana</text><text x="150" y="125" font-size="16" text-anchor="middle" font-family="sans-serif">MRP ₹45 · 50x30</text></svg>'), title: 'Test sticker'},
+        {kind: 'link', url: 'https://github.com/kamal0808/unwall-chat/pull/16', title: 'PR 16: Canvas and voice'}]},
+    local_p2: {stands: 'QBD bills come out one per receipt; CI is green.', open: ['Ship to staging now or wait for Dan?'], media: [{kind: 'link', url: 'https://github.com/kamal0808/unwall-chat/pull/17', title: 'Staging MR'}]}}});
+  if (u === '/api/one/calls') return ok({ok: true, calls: []});
+  if (u.startsWith('/api/one/preview')) return ok({title: '', image: ''});
   if (u === '/api/one/seen') { const b = JSON.parse(o.body); M.seen.push(...(b.ids || [])); Object.assign(M.dseen, b.desktop || {}); return ok({ok: true}) }
   if (u.startsWith('/api/one/desktop/')) { const c = M.desk.find(c => c.id === decodeURIComponent(u.split('/').pop())); return ok({chat: c, turns: [1, 2, 3, 4].flatMap(i => [{role: 'user', text: `Step ${i} for ${c.title}?`}, {role: 'claude', text: `Step ${i} done.\n\n- checked it\n- nothing else open`}])}) }
   if (u.startsWith('/api/one/thread/')) { const t = M.threads[u.split('/').pop()]; return ok({thread: t, turns: [{role: 'user', text: t.last || 'Look into ' + t.name}, {role: 'claude', text: RICH[t.id] || `**${t.name}**\n\n${t.receipt || 'Working on it.'}\n\n- checked the files\n- ran it once on the mini`}]}) }
@@ -730,6 +740,7 @@ if (MOCK) { const b = document.createElement('div'); b.className = 'mockbar'; b.
 poll();
 </script>
 <script src="/show.js"></script>
+<script src="/ring.js"></script>
 <script src="/call.js"></script>
 </body>
 </html>

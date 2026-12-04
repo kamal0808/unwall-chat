@@ -111,6 +111,14 @@ export class Box extends DurableObject {
       if (!/^[\w-]+$/.test(id || '') || !note || typeof note !== 'object') return json({error: 'bad note'}, 400);
       await this.ctx.storage.put('note:' + id, note); return json({ok: true});
     }
+    // call records: what each voice call sent where, so the next call picks up after it
+    if (p === '/api/one/calls' && req.method === 'POST') {
+      const {at, ended, sent} = await body();
+      const calls = (await this.ctx.storage.get('calls')) || [];
+      calls.push({at: Number(at) || Date.now(), ended: Number(ended) || Date.now(), sent: (Array.isArray(sent) ? sent : []).slice(0, 50).map(x => ({id: String(x.id || ''), title: String(x.title || '').slice(0, 120), text: String(x.text || '').slice(0, 4000)}))});
+      await this.ctx.storage.put('calls', calls.slice(-50)); return json({ok: true});
+    }
+    if (p === '/api/one/calls' && req.method === 'GET') return json({calls: (await this.ctx.storage.get('calls')) || []});
     if (p === '/api/one/notes' && req.method === 'GET') {
       const all = await this.ctx.storage.list({prefix: 'note:'});
       return json({notes: Object.fromEntries([...all].map(([k, v]) => [k.slice(5), v]))});

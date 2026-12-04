@@ -30,9 +30,8 @@
 #show .live b { color: var(--ink); font-weight: 500; }
 #zoomimg { position: fixed; inset: 0; z-index: 20; background: rgb(0 0 0 / .8); display: grid; place-items: center; padding: 24px; cursor: zoom-out; }
 #zoomimg img { max-width: 100%; max-height: 100%; border-radius: 12px; }
-body.oncall.showing #me { left: 30%; }
-@media (max-width: 760px) { #show { top: auto; left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); width: auto; height: 62vh; bottom: 64px; transform: translateY(calc(100% + 80px)); }
-  body.oncall.showing #me { left: 50%; top: 18%; } }`;
+body.oncall.showing #says { opacity: 0; pointer-events: none; }
+@media (max-width: 760px) { #show { top: auto; left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); width: auto; height: 62vh; bottom: 64px; transform: translateY(calc(100% + 80px)); } }`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   const el = document.createElement('aside'); el.id = 'show'; el.setAttribute('aria-live', 'polite');
   el.innerHTML = '<header><small id="shProj"></small><h2 id="shTitle"></h2></header><div class="body" id="shBody"></div><div class="live" id="shLive"></div>';
