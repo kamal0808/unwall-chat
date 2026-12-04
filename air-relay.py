@@ -198,7 +198,7 @@ def last_reply(sid):
 HIST = {}
 
 
-def history(sid, keep=40):
+def desk_turns(sid, keep=40):
     """A desktop chat's recent conversation, Kamal's words and Claude's text only, from the end of its transcript."""
     files = glob.glob(os.path.join(HOME, ".claude/projects", "*", f"{sid}.jsonl")) if sid else []
     if not files:
@@ -266,7 +266,7 @@ def publish_desktop():
                 sent = h
             # each chat's history goes up on its own, only when its transcript changed
             for c in chats:
-                mt, turns = history(c["cli"])
+                mt, turns = desk_turns(c["cli"])
                 if mt and turns and hsent.get(c["id"]) != mt:
                     call("/api/relay/desktop-turns", {"id": c["id"], "turns": turns}, timeout=30)
                     hsent[c["id"]] = mt
