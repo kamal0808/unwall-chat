@@ -31,21 +31,34 @@
     return out;
   }
   const line = i => `- [${i.id}] ${i.project} · "${i.title}"${i.asks ? ' (asks him)' : ''}: ${i.what}`;
+  const clip = (t, n) => (t = String(t || '').replace(/```ui[\s\S]*?```/g, '[table]').trim()).length > n ? '…' + t.slice(-n) : t;
+  async function turnsOf(id, n) {
+    const r = await (await fetch(/^local_/.test(id) ? '/api/one/desktop/' + encodeURIComponent(id) : '/api/one/thread/' + id)).json().catch(() => ({}));
+    return (r.turns || []).slice(-n).map(x => `${x.role === 'user' ? 'Kamal' : 'Claude'}: ${clip(x.text, 1500)}`).join('\n');
+  }
+  async function context(list) {
+    const got = await Promise.all(list.slice(0, 12).map(i => turnsOf(i.id, 8).catch(() => '')));
+    return list.slice(0, 12).map((i, k) => got[k] ? `### [${i.id}] ${i.title}\n${got[k]}` : '').filter(Boolean).join('\n\n');
+  }
 
-  function instructions(list) {
-    return `You are Unwall, the friendly face on Kamal's screen, on a live voice call with him. He runs many projects through Claude chats; below is what waits on him, most important first.
-Speak first: one short hello, then the first project. Talk like a friend on the phone: short spoken sentences, one thing at a time, then stop and let him answer. Group a project's chats together. Never read ids, links, file names or lists out loud.
-When he says what to do about a chat, call send_to_chat with that chat's id and his instruction written as he would type it (first person, his words). Then say a few words like "Done, sent" and move to the next thing.
-If he wants to look at one, call open_chat. If he says he's done or says bye, say bye and call end_call.
-Things that need nothing from him: mention them in one line together, or skip them. If you don't know something, say so; never invent.
-He may mix Hindi and English; answer the same way.
+  function instructions(list, ctx) {
+    return `You are Unwall, the friendly face on Kamal's screen, on a long, relaxed voice call with him. He runs many projects through Claude chats. You have read them (below). Your job is to get out of his head everything each chat needs to do the work exactly the way he wants it: he is a perfectionist and details matter.
+How to talk: like a thoughtful colleague on the phone. Short spoken sentences. One question at a time, then listen. Never read ids, links, file names or lists out loud.
+How to work through a chat: say in a sentence or two where it stands, in your own words, from what you read. Then ask what he wants, and follow up on the nuances: why, what good looks like, edge cases, what to avoid, who it's for, by when. Answer his questions yourself from what you read; never pass a question of his on to a chat. If you need more of a chat's history, call read_chat.
+Only when that chat is fully talked through, sum it up back to him in a few sentences and ask if that's right. When he agrees, call send_to_chat once with a complete brief: every decision, preference and reason he gave, written in first person as he'd say it, enough for the chat to do the work without asking again. Never send short answers like "yes" or "both".
+Then move to the next chat, most important first. He can talk for hours; never rush him or say "next" after every answer. If he says bye, call end_call.
+He may mix Hindi and English; answer the same way. If you don't know something, say so; never invent.
 
-What waits on him:
-${list.map(line).join('\n') || '(nothing right now)'}`;
+What waits on him, most important first:
+${list.map(line).join('\n') || '(nothing right now)'}
+
+What each chat said recently:
+${ctx || '(not loaded)'}`;
   }
 
   const tools = [{functionDeclarations: [
-    {name: 'send_to_chat', description: "Send Kamal's instruction to one of his chats.", parameters: {type: 'OBJECT', properties: {id: {type: 'STRING', description: 'the chat id in brackets'}, message: {type: 'STRING', description: 'his instruction, in his words'}}, required: ['id', 'message']}},
+    {name: 'send_to_chat', description: 'Send one complete brief to a chat, only after talking it through and he agreed to your summary.', parameters: {type: 'OBJECT', properties: {id: {type: 'STRING', description: 'the chat id in brackets'}, message: {type: 'STRING', description: 'the full brief in first person: every decision, preference and reason he gave'}}, required: ['id', 'message']}},
+    {name: 'read_chat', description: "Read more of a chat's recent history.", parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}}, required: ['id']}},
     {name: 'open_chat', description: 'Show one chat on his screen.', parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}}, required: ['id']}},
     {name: 'end_call', description: 'End the call.', parameters: {type: 'OBJECT', properties: {}}},
   ]}];
@@ -61,10 +74,16 @@ ${list.map(line).join('\n') || '(nothing right now)'}`;
   }
   const stopPlayback = () => { sources.forEach(s => { try { s.stop() } catch {} }); sources = []; playhead = 0 };
 
-  function tool(fc) {
+  async function tool(fc) {
     const a = fc.args || {}, known = items().some(i => i.id === a.id) || deskById(a.id) || threads[a.id];
     let response = {ok: true};
-    if (fc.name === 'send_to_chat') { if (known && a.message) send(a.message, a.id); else response = {ok: false, error: 'unknown chat id'} }
+    if (fc.name === 'send_to_chat') {
+      if (!known) response = {ok: false, error: 'unknown chat id'};
+      // a bare "yes" or "both" leaves the chat guessing and costs another round trip
+      else if (String(a.message || '').trim().split(/\s+/).length < 12) response = {ok: false, error: 'Too short. Talk it through, then send the full brief with his decisions and reasons.'};
+      else send(a.message, a.id);
+    }
+    else if (fc.name === 'read_chat') response = known ? {history: (await turnsOf(a.id, 30)).slice(-14000)} : {error: 'unknown chat id'};
     else if (fc.name === 'open_chat') { const x = queue().find(x => x.desk === a.id || x.thread === a.id); if (x) jump(x); else response = {ok: false, error: 'not found'} }
     else if (fc.name === 'end_call') setTimeout(() => endCall(), 1500);
     ws?.send(JSON.stringify({toolResponse: {functionResponses: [{id: fc.id, name: fc.name, response}]}}));
@@ -82,26 +101,38 @@ ${list.map(line).join('\n') || '(nothing right now)'}`;
     await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], {type: 'application/javascript'})));
     node = new AudioWorkletNode(ctx, 'down16k'); ctx.createMediaStreamSource(mic).connect(node);
     const list = items(); told = new Set(list.map(i => i.id + '|' + i.what));
+    say('Reading your chats…');
+    const memo = await context(list);
+    connect(r, instructions(list, memo));
+  }
+
+  let handle = null, setupMsg = null;
+  function connect(r, sys) {
     ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=' + encodeURIComponent(r.token));
-    ws.onopen = () => ws.send(JSON.stringify({setup: {
+    const resumed = !!handle;
+    if (sys) setupMsg = {
       model: 'models/' + r.model,
       generationConfig: {responseModalities: ['AUDIO'], speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Aoede'}}}},
-      systemInstruction: {parts: [{text: instructions(list)}]}, tools,
+      systemInstruction: {parts: [{text: sys}]}, tools,
       inputAudioTranscription: {}, outputAudioTranscription: {},
-      realtimeInputConfig: {automaticActivityDetection: {endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', silenceDurationMs: 700}},
-    }}));
+      realtimeInputConfig: {automaticActivityDetection: {endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', silenceDurationMs: 900}},
+      contextWindowCompression: {slidingWindow: {}},
+    };
+    ws.onopen = () => ws.send(JSON.stringify({setup: {...setupMsg, sessionResumption: handle ? {handle} : {}}}));
     ws.onmessage = async ev => {
       const m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text());
       if (m.setupComplete) {
         $('me').classList.remove('ringing'); document.body.classList.add('oncall'); say('');
-        node.port.onmessage = e => { if (ws?.readyState !== 1) return; const f = e.data, pcm = new Uint8Array(f.length * 2), v = new DataView(pcm.buffer);
+        if (!node.port.onmessage) node.port.onmessage = e => { if (ws?.readyState !== 1) return; const f = e.data, pcm = new Uint8Array(f.length * 2), v = new DataView(pcm.buffer);
           for (let i = 0; i < f.length; i++) v.setInt16(i * 2, Math.max(-1, Math.min(1, f[i])) * 32767 | 0, true);
           ws.send(JSON.stringify({realtimeInput: {audio: {mimeType: 'audio/pcm;rate=16000', data: b64(pcm)}}})) };
-        ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: '(Kamal just picked up. Start.)'}]}], turnComplete: true}}));
-        timer = setInterval(updates, 3000);
+        if (!resumed) ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: '(Kamal just picked up. Start.)'}]}], turnComplete: true}}));
+        clearInterval(timer); timer = setInterval(updates, 3000);
         return;
       }
-      if (m.toolCall) return (m.toolCall.functionCalls || []).forEach(tool);
+      if (m.sessionResumptionUpdate?.newHandle) handle = m.sessionResumptionUpdate.newHandle;
+      if (m.goAway) return reconnect();
+      if (m.toolCall) return (m.toolCall.functionCalls || []).forEach(fc => tool(fc));
       const sc = m.serverContent; if (!sc) return;
       for (const p of sc.modelTurn?.parts || []) if (p.inlineData?.data) play(unb64(p.inlineData.data), +(p.inlineData.mimeType.match(/rate=(\d+)/)?.[1] || 24000));
       if (sc.inputTranscription?.text) { heard += sc.inputTranscription.text; say(`<span class="hint">You:</span> ${esc(heard.slice(-160))}`) }
@@ -109,8 +140,17 @@ ${list.map(line).join('\n') || '(nothing right now)'}`;
       if (sc.interrupted) stopPlayback();
       if (sc.turnComplete || sc.interrupted) { heard = ''; spoke = '' }
     };
-    ws.onclose = () => endCall(true);
-    ws.onerror = () => endCall(true);
+    const mine = ws;
+    ws.onclose = () => { if (ws === mine) handle ? reconnect() : endCall(true) };
+    ws.onerror = () => {};
+  }
+  // the server ends a session every few minutes; pick it up again where it was, on a fresh one-use token
+  async function reconnect() {
+    const old = ws; if (!old || !handle) return endCall(true);
+    const r = await (await fetch('/api/one/voice', {method: 'POST'})).json().catch(() => ({}));
+    if (!r.token) return endCall(true);
+    ws = null; try { old.onclose = null; old.close() } catch {}
+    connect(r, null);
   }
 
   // a reply that lands during the call is told at the next pause
@@ -124,7 +164,7 @@ ${list.map(line).join('\n') || '(nothing right now)'}`;
 
   function endCall(dropped) {
     if (!ws && !mic) return;
-    const w = ws; ws = null; clearInterval(timer);
+    const w = ws; ws = null; handle = null; clearInterval(timer);
     try { w?.close() } catch {}
     stopPlayback(); mic?.getTracks().forEach(t => t.stop()); mic = null;
     try { ctx?.close() } catch {}
