@@ -318,10 +318,14 @@ def build_note(c, ask=None):
     mt, turns = desk_turns(c["cli"])
     if not mt or not turns:
         return None
-    convo = "\n\n".join(f"{'Kamal' if t['role'] == 'user' else 'Claude'}: {t['text'][-1200:]}" for t in turns[-20:])
-    out = ask(NOTE_PROMPT.format(title=c["title"], convo=convo))
-    m = re.search(r"\{.*\}", out or "", re.S)
-    j = json.loads(m.group(0)) if m else {}
+    # the Claude app already keeps a status line and a "needs you" line per chat; the questions in its last answer fill in the rest
+    last = next((t["text"] for t in reversed(turns) if t["role"] != "user"), "")
+    asks = [q.strip(" -*>") for q in re.findall(r"[^\n.!?]*\?", last) if len(q.strip()) > 15][-3:]
+    j = {"stands": c.get("summary") or "", "open": list(dict.fromkeys([c["needs"]] if c.get("needs") else []) ) + [q for q in asks if q not in (c.get("needs") or "")]}
+    if not j["stands"] and ask is not summarize:  # tests can still stub a model
+        out = ask(NOTE_PROMPT.format(title=c["title"], convo="\n\n".join(t["text"][-1200:] for t in turns[-20:])))
+        m = re.search(r"\{.*\}", out or "", re.S)
+        j = json.loads(m.group(0)) if m else j
     links, imgs = desk_media(c["cli"])
     media = [{"kind": "image", "url": f"/api/one/media/{sha}.{EXT[mime]}", "title": ""} for sha, mime, _ in imgs] + links
     return {"id": c["id"], "title": c["title"], "project": c["project"], "stands": str(j.get("stands") or "")[:400],
@@ -353,8 +357,7 @@ def note_loop():
     """Chat notes on their own thread, so a slow note never holds up the chats list."""
     while not HALT.is_set():
         try:
-            # client work (GoStock, PeopleWiz) stays off the free Gemini tier, which Google may learn from
-            publish_notes([c for c in LAST_CHATS if not CLIENT.search(f'{c["project"]} {c["folder"]}')], budget=8)
+            publish_notes(list(LAST_CHATS), budget=30)  # notes are built locally now, no model call
         except Exception as e:
             print("notes:", str(e)[:200], flush=True)
         HALT.wait(20)

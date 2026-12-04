@@ -62,7 +62,7 @@ export default {
       const {prompt} = await req.json().catch(() => ({}));
       if (!prompt || prompt.length > 200000) return json({error: 'bad prompt'}, 400);
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {method: 'POST', headers: {'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY},
-        body: JSON.stringify({contents: [{role: 'user', parts: [{text: prompt}]}], generationConfig: {temperature: 0.2}})});
+        body: JSON.stringify({contents: [{role: 'user', parts: [{text: prompt}]}], generationConfig: {temperature: 0.2, maxOutputTokens: 700}})});
       const j = await r.json().catch(() => ({}));
       const text = (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('');
       return text ? json({text}) : json({error: 'no answer', status: r.status}, 502);
