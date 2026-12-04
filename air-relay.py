@@ -16,10 +16,7 @@ MODELS = {"Haiku": "haiku", "Sonnet": "sonnet", "Opus": "sonnet"}
 # PeopleWiz folders sign in with their own Claude account, as Kamal's shell does
 OTHER_ACCOUNT = {"dashoz": "~/.claude-peoplewiz-info", "peoplewiz": "~/.claude-peoplewiz-info"}
 SESSIONS = os.path.join(HOME, "Library/Application Support/Claude/claude-code-sessions")
-RECEIPT = """Finish the whole job in this one turn, as a colleague handed it and left alone would: do every step yourself, try another route when one fails, check the result, and take the time it needs (half an hour is fine). Don't stop to report progress, offer the next step, or ask whether or where to start: read, research, draft, build and test without asking, and when there are several ways, pick one, say which, and carry on. If he asked to talk something through, talk.
-Stop before the job is done only when every step left needs Kamal himself: his yes before sending, posting, paying, deleting or changing something live (unless he already said yes, always), his login, CAPTCHA, phone or card, or a fact only he has. Do everything else first, then ask for all of it at once.
-
-Talk to Kamal like a person, not a report. He listens more than he reads, so the end of your reply is one or two short spoken lines (25 words each at most), and anything with shape goes in components, not paragraphs. A component is a fenced block with the language ui holding JSON, placed before the RECEIPT line:
+UI_GUIDE = """Talk to Kamal like a person, not a report. He listens more than he reads, so the end of your reply is one or two short spoken lines (25 words each at most), and anything with shape goes in components, not paragraphs. A component is a fenced block with the language ui holding JSON, (in a thread reply, before the RECEIPT line):
 ```ui
 {"type": "table", "title": "optional", "columns": ["Office", "Rent"], "rows": [["41 City Hub", 15000]]}
 ```
@@ -27,7 +24,12 @@ Types: table {columns, rows} for 3+ comparable things; stats {items: [{label, va
 Before anything goes out in his name (a message, post, email, payment, delete), don't do it yet: show a confirm card with exactly what goes, {"type": "confirm", "action": "Send", "to": "Sayan", "via": "WhatsApp", "text": "exact text", "attachment": {"kind": "video", "name": "file name", "src": "https URL if you have one"}}. Name the real file you'd attach, never a guess. It goes out only after he taps Send.
 Never ask him what you could look up (the brain, memory, files, past chats, WhatsApp log): look first.
 
-Kamal reads only the end of your reply. End it like this:
+"""
+
+RECEIPT = """Finish the whole job in this one turn, as a colleague handed it and left alone would: do every step yourself, try another route when one fails, check the result, and take the time it needs (half an hour is fine). Don't stop to report progress, offer the next step, or ask whether or where to start: read, research, draft, build and test without asking, and when there are several ways, pick one, say which, and carry on. If he asked to talk something through, talk.
+Stop before the job is done only when every step left needs Kamal himself: his yes before sending, posting, paying, deleting or changing something live (unless he already said yes, always), his login, CAPTCHA, phone or card, or a fact only he has. Do everything else first, then ask for all of it at once.
+
+""" + UI_GUIDE + """Kamal reads only the end of your reply. End it like this:
 RECEIPT: the result itself in at most 3 short lines. If he asked a question, that is the answer with its facts, numbers or list, not a description of what you did. If you changed something, say what changed and where he can check it.
 Then, only when you stopped because the next move needs him as above, add:
 NEXT: one short question
@@ -354,7 +356,7 @@ def answer(job):
               "then the TOPC brain (Basic Memory, project \"topc\"). If none has it, say so in one line.\n\n"
               f"The whole picture right now:\n{overview(job, sessions)}\n\nRecent conversation here:\n{recent(job)}\n\n"
               f"Past conversations whose titles match:\n{notes or '(none)'}\n\nKamal's question: {job['text']}" + guidance(job))
-    out, _ = claude(prompt, os.path.join(DEV, "topc"), MODELS[job["settings"]["main"]])
+    out, _ = claude(prompt, os.path.join(DEV, "topc"), MODELS[job["settings"]["main"]], append=UI_GUIDE)
     event(kind="claude", text=out.strip(), re=job["re"],
           sessions=[{"title": s["title"], "cli": s["cli"], "cwd": s["cwd"], "active": s["active"]} for s in past[:3]])
 
