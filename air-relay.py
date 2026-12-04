@@ -253,6 +253,123 @@ def desktop_chats():
     return sorted(out, key=lambda c: -c["active"])
 
 
+STATE = os.path.join(HOME, ".local/state/unwall")
+NOTES_FILE = os.path.join(STATE, "notes.json")
+NOTE_CACHE = {}  # chat id -> {"at": transcript mtime ms, "note": {...}}; survives restarts
+SENT_MEDIA = set()
+LINK = re.compile(r"\[([^\]]{1,120})\]\((https://[^\s)]+)\)|(https://[^\s)\]>\"'`<]+)")
+SKIP_LINK = re.compile(r"^https://(localhost|127\.|0\.0\.0\.0|[^/]*\.(?:png|jpe?g|gif|svg|ico|css|js|woff2?)(?:\?|$))|\.(png|jpe?g|gif|svg|ico|css|js|map|woff2?)(\?|$)|/api/|api\.", re.I)
+EXT = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
+
+
+def desk_media(sid, max_links=8, max_images=4):
+    """Links (last ~30 turns) and base64 images (newest first) from a desktop chat's transcript: ([{kind,url,title}], [(sha, mime, bytes)])."""
+    files = glob.glob(os.path.join(HOME, ".claude/projects", "*", f"{sid}.jsonl")) if sid else []
+    if not files:
+        return [], []
+    with open(max(files, key=os.path.getmtime), "rb") as h:
+        size = h.seek(0, 2)
+        h.seek(max(0, size - 30_000_000))
+        lines = h.read().decode("utf-8", "ignore").splitlines()
+    links, imgs, seen, nturn = [], [], set(), 0
+    for line in reversed(lines):
+        if len(imgs) >= max_images and (nturn >= 30 or len(links) >= max_links):
+            break
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if r.get("isSidechain") or r.get("type") not in ("user", "assistant"):
+            continue
+        c = (r.get("message") or {}).get("content")
+        blocks = [{"type": "text", "text": c}] if isinstance(c, str) else [b for b in c or [] if isinstance(b, dict)]
+        nturn += 1
+        for b in blocks:
+            inner = b.get("content") if b.get("type") == "tool_result" and isinstance(b.get("content"), list) else [b]
+            for x in inner:
+                src = x.get("source") or {}
+                if x.get("type") == "image" and src.get("type") == "base64" and len(imgs) < max_images and src.get("media_type") in EXT:
+                    try:
+                        raw = base64.b64decode(src.get("data") or "")
+                    except ValueError:
+                        continue
+                    sha = hashlib.sha256(raw).hexdigest()[:32]
+                    if raw and sha not in seen:
+                        seen.add(sha); imgs.append((sha, src["media_type"], raw))
+                elif x.get("type") == "text" and nturn <= 30:
+                    for m in LINK.finditer(x.get("text") or ""):
+                        url = (m.group(2) or m.group(3)).rstrip(".,;:!?")
+                        if url not in seen and not SKIP_LINK.search(url) and len(links) < max_links:
+                            seen.add(url); links.append({"kind": "link", "url": url, "title": (m.group(1) or "").strip()})
+    return links, imgs
+
+
+NOTE_PROMPT = """Here is the end of a conversation between Kamal and Claude (chat title: "{title}"). Reply with ONLY a JSON object:
+{{"stands": "1-2 plain sentences, no jargon: where it stands now", "open": ["each decision or question still waiting on Kamal, one short line each; [] if none"]}}
+
+{convo}"""
+
+
+def build_note(c, ask=None):
+    """The always-ready note for one desktop chat; `ask` is the model call (stubbed in tests)."""
+    ask = ask or (lambda p: claude(p, DEV, "haiku", tools=False)[0])
+    mt, turns = desk_turns(c["cli"])
+    if not mt or not turns:
+        return None
+    convo = "\n\n".join(f"{'Kamal' if t['role'] == 'user' else 'Claude'}: {t['text'][-1200:]}" for t in turns[-20:])
+    out = ask(NOTE_PROMPT.format(title=c["title"], convo=convo))
+    m = re.search(r"\{.*\}", out or "", re.S)
+    j = json.loads(m.group(0)) if m else {}
+    links, imgs = desk_media(c["cli"])
+    media = [{"kind": "image", "url": f"/api/one/media/{sha}.{EXT[mime]}", "title": ""} for sha, mime, _ in imgs] + links
+    return {"id": c["id"], "title": c["title"], "project": c["project"], "stands": str(j.get("stands") or "")[:400],
+            "open": [str(x)[:200] for x in (j.get("open") or [])][:8], "media": media, "at": int(mt * 1000)}, imgs
+
+
+def upload_media(sha, mime, raw):
+    key = f"{sha}.{EXT[mime]}"
+    if key in SENT_MEDIA:
+        return
+    req = urllib.request.Request(f"{SERVER}/api/relay/media?name={key}", raw, {"content-type": mime, "authorization": f"Bearer {CFG.get('UNWALL_KEY', '')}", "user-agent": "unwall-relay/1"})
+    urllib.request.urlopen(req, timeout=60).read()
+    SENT_MEDIA.add(key)
+
+
+def publish_notes(chats, budget=4):
+    """Rebuild notes for chats whose transcript changed, newest first, at most `budget` per call."""
+    if not NOTE_CACHE:
+        try:
+            NOTE_CACHE.update(json.load(open(NOTES_FILE)))
+        except (OSError, ValueError):
+            pass
+    done = 0
+    for c in chats:
+        if done >= budget:
+            break
+        mt = None
+        files = glob.glob(os.path.join(HOME, ".claude/projects", "*", f"{c['cli']}.jsonl")) if c.get("cli") else []
+        if not files:
+            continue
+        mt = int(max(os.path.getmtime(f) for f in files) * 1000)
+        if NOTE_CACHE.get(c["id"], {}).get("at") == mt:
+            continue
+        done += 1
+        try:
+            r = build_note(c)
+            if r:
+                note, imgs = r
+                for sha, mime, raw in imgs:
+                    upload_media(sha, mime, raw)
+                call("/api/relay/note", {"id": c["id"], "note": note}, timeout=30)
+                NOTE_CACHE[c["id"]] = {"at": note["at"]}
+        except Exception as e:
+            print("note:", str(e)[:200], flush=True)
+            NOTE_CACHE[c["id"]] = {"at": mt}  # don't retry a failing chat until it changes
+    if done:
+        os.makedirs(STATE, exist_ok=True)
+        json.dump(NOTE_CACHE, open(NOTES_FILE, "w"))
+
+
 def publish_desktop():
     sent, hsent = None, {}
     while not HALT.is_set():
@@ -270,6 +387,7 @@ def publish_desktop():
                 if mt and turns and hsent.get(c["id"]) != mt:
                     call("/api/relay/desktop-turns", {"id": c["id"], "turns": turns}, timeout=30)
                     hsent[c["id"]] = mt
+            publish_notes(chats)
         except Exception as e:
             print("desktop chats:", str(e)[:200], flush=True)
         HALT.wait(20)
