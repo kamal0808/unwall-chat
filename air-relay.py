@@ -207,9 +207,11 @@ def publish_desktop():
     while not HALT.is_set():
         try:
             chats = desktop_chats()
-            h = hashlib.md5(json.dumps(chats, sort_keys=True).encode()).hexdigest()
+            order, cfg = jumper_mod().jumper()  # Claude Jumper's project order, so the canvas picks the same next chat
+            body = {"chats": chats, "order": order, "aliases": cfg.get("aliases") or {}}
+            h = hashlib.md5(json.dumps(body, sort_keys=True).encode()).hexdigest()
             if h != sent:
-                call("/api/relay/desktop", {"chats": chats}, timeout=30)
+                call("/api/relay/desktop", body, timeout=30)
                 sent = h
         except Exception as e:
             print("desktop chats:", str(e)[:200], flush=True)

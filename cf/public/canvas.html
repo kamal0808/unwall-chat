@@ -53,12 +53,17 @@ button { font: inherit; color: inherit; }
 .st-working .dot, .st-queued .dot { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
 .card.read { opacity: .75; }
 .card.read .dot { background: var(--muted); }
-.card.pri-0 { border-color: var(--warn); border-left-color: var(--c); box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn) 45%, transparent), 0 8px 24px #0000002a; transform: translate(-50%, -50%) scale(1.08); z-index: 3; animation: nudge0 1.8s ease-in-out infinite; }
-.card.pri-1 { border-color: var(--accent); border-left-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); z-index: 2; }
-.card.pri-2 { border-color: var(--ok); border-left-color: var(--c); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 25%, transparent); z-index: 1; }
+.card.next { border: 2px solid var(--accent); border-left: 6px solid var(--c); box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 40%, transparent), 0 10px 30px #00000033; transform: translate(-50%, -50%) scale(1.15); z-index: 4; animation: nudge0 1.8s ease-in-out infinite; }
+.card.next .tag { background: var(--accent) !important; }
+#nextg path { fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: 10 8; animation: march 1s linear infinite; opacity: .8; }
+@keyframes march { to { stroke-dashoffset: -18 } }
+.nextbtn { margin: 0 auto; border: 2px solid var(--accent); background: var(--card); border-radius: 999px; padding: 6px 16px; cursor: pointer; font-size: 14px; max-width: min(520px, 60vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 4px 16px #0000001f; }
+.nextbtn b { color: var(--accent); }
+.nextbtn[hidden] { display: none; }
+.top .stats { margin-left: 0; }
 .card .tag { flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 0 5px; border-radius: 6px; color: #fff; }
 .pri-0 .tag { background: var(--warn); } .pri-1 .tag { background: var(--accent); } .pri-2 .tag { background: var(--ok); }
-@keyframes nudge0 { 50% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--warn) 16%, transparent), 0 8px 24px #0000002a } }
+@keyframes nudge0 { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 14%, transparent), 0 8px 24px #0000002a } }
 .legend { position: fixed; left: 12px; bottom: 14px; z-index: 5; display: flex; gap: 12px; font-size: 12px; color: var(--muted); }
 .legend span::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; background: var(--k); }
 #ask { position: fixed; z-index: 6; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 34px #0000002e; padding: 10px; }
@@ -129,11 +134,12 @@ body.focused #says { left: 50% !important; top: auto !important; bottom: 132px; 
 <div class="top">
   <h1>Unwall</h1>
   <a href="/">chat view</a>
+  <button class="nextbtn" id="nextBtn" hidden></button>
   <span class="stats" id="stats"></span>
   <button class="icon" id="gear" aria-label="Settings" title="Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
 </div>
 
-<div id="world"><div id="stage"><svg id="wires"><g id="base"></g><g id="routes"></g></svg></div></div>
+<div id="world"><div id="stage"><svg id="wires"><g id="base"></g><g id="nextg"></g><g id="routes"></g></svg></div></div>
 
 <button id="me" aria-label="Talk to Unwall: click to start listening, click again to send">
   <svg viewBox="0 0 120 120" aria-hidden="true">
@@ -150,7 +156,7 @@ body.focused #says { left: 50% !important; top: auto !important; bottom: 132px; 
   <div class="reply"><textarea id="aText" rows="1" placeholder="Say it or type it" aria-label="Your message"></textarea><button type="button" class="mic" data-for="aText" aria-label="Record with this page" title="Record with this page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="btn primary">Send</button></div>
   <p class="hint">Tap right ⌘ to dictate with Phusphus · Enter sends · Esc closes</p>
 </form>
-<div class="legend" aria-label="What the highlights mean"><span style="--k:var(--warn)">asks you</span><span style="--k:var(--accent)">new reply</span><span style="--k:var(--ok)">unread</span></div>
+<div class="legend" aria-label="What the tags mean"><span style="--k:var(--accent)">next for you</span><span style="--k:var(--warn)">asks you</span><span style="--k:var(--accent)">new reply</span><span style="--k:var(--ok)">unread</span></div>
 <div class="zoom"><button class="icon" id="zOut" aria-label="Zoom out">−</button><button class="icon" id="zFit" aria-label="Fit everything" title="Fit everything">⤢</button><button class="icon" id="zIn" aria-label="Zoom in">+</button></div>
 
 <section id="focus" hidden aria-live="polite">
@@ -189,7 +195,8 @@ const hue = p => [...String(p)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 36
 const colour = p => `hsl(${hue(p)} 58% var(--l))`;
 
 let threads = {}, all = [], last = 0, booted = false, airOnline = true;
-let desk = [], deskAt = 0, dseen = {};
+let desk = [], deskAt = 0, dseen = {}, jorder = {order: [], aliases: {}};
+const notNow = new Set();  // passed over this visit
 const seen = new Set();
 let focus = null;
 let pending = null;            // the message on its way: {text, id}
@@ -210,9 +217,19 @@ const deskItems = () => desk.filter(c => ['new', 'asked'].includes(c.state) && !
 const keyOf = x => x.key || (x.thread ? 't:' + x.thread : null);
 // highlight levels: asks you (blocked on you), then fresh replies (2h), then the rest unread
 const rank = x => ['ask', 'cross'].includes(x.kind) || x.asked ? 0 : Date.now() - x.at < 72e5 ? 1 : 2;
-function queue() {
-  return [...cards(), ...deskItems()].sort((a, b) => rank(a) - rank(b) || b.at - a.at);
+// Claude Jumper's project order (billmobi, gostock, …) decides first; an answer to what he just asked comes before all
+const projOf = x => x.kind === 'claude' ? null : x.kind === 'desk' ? (deskById(x.desk)?.project || short(deskById(x.desk)?.folder)) : short(threads[x.thread]?.folder);
+function prio(x) {
+  const p = projOf(x), o = jorder.order || [];
+  if (p === null) return -1;
+  const t = String(p).toLowerCase(), i = o.findIndex(k => t.includes(k) || (jorder.aliases?.[k] || []).some(w => t.includes(w)));
+  return i < 0 ? o.length : i;
 }
+function queue() {
+  return [...cards(), ...deskItems()].sort((a, b) => prio(a) - prio(b) || rank(a) - rank(b) || b.at - a.at);
+}
+// the one chat that picks him: first in the queue that he hasn't passed over this visit
+const nextUp = () => queue().find(x => !notNow.has(keyOf(x) + x.at)) || null;
 function markSeen(it) {
   if (!it) return;
   if (it.kind === 'desk') { dseen[it.desk] = it.at; return post('/api/one/seen', {desktop: {[it.desk]: it.at}}) }
@@ -317,7 +334,7 @@ $('zFit').onclick = () => { fit(); apply() };
 const els = {};
 let baseKey = '';
 function draw() {
-  const placed = layout(), q = queue(), live = new Set(), pri = {};
+  const placed = layout(), q = queue(), live = new Set(), pri = {}, nx = nextUp(), nk = nx && keyOf(nx);
   for (const x of q) pri[keyOf(x)] = Math.min(pri[keyOf(x)] ?? 9, rank(x));
   const unread = new Set([...cards().map(keyOf), ...deskItems().map(x => x.key)]);
   let ex = 300, ey = 240;
@@ -337,8 +354,8 @@ function draw() {
     const n = p.n, c = colour(n ? n.project : p.hub);
     el.style.setProperty('--c', c);
     if (n) {
-      el.className = `card st-${n.state}${p.depth ? ' sub' : ''}${id in pri ? ' pri-' + pri[id] : ''}${!unread.has(id) && !['working', 'queued', 'needs', 'asked'].includes(n.state) ? ' read' : ''}${routes.some(r => r.key === id) ? ' hit' : ''}`;
-      const html = `<b><span class="dot"></span>${n.desk ? '<span class="app" title="Chat in the Claude app">&lt;/&gt;</span>' : ''}<span>${esc(n.title)}</span>${id in pri ? `<span class="tag">${['asks', 'new', 'unread'][pri[id]]}</span>` : ''}</b><p>${esc(String(n.line).slice(0, 160))}</p>`;
+      el.className = `card st-${n.state}${p.depth ? ' sub' : ''}${id === nk ? ' next' : id in pri ? ' pri-' + pri[id] : ''}${!unread.has(id) && !['working', 'queued', 'needs', 'asked'].includes(n.state) ? ' read' : ''}${routes.some(r => r.key === id) ? ' hit' : ''}`;
+      const html = `<b><span class="dot"></span>${n.desk ? '<span class="app" title="Chat in the Claude app">&lt;/&gt;</span>' : ''}<span>${esc(n.title)}</span>${id === nk ? '<span class="tag">next</span>' : id in pri ? `<span class="tag">${['asks', 'new', 'unread'][pri[id]]}</span>` : ''}</b><p>${esc(String(n.line).slice(0, 160))}</p>`;
       if (el.innerHTML !== html) el.innerHTML = html;
     } else { el.className = 'hub'; el.textContent = p.hub }
   }
@@ -355,6 +372,12 @@ function draw() {
     }).join('');
   }
   drawRoutes();
+  // a marching arrow from the mascot to the chat that picks him, and a button to open it
+  const np = nk && pos[nk], nn = nk && nodes().find(n => n.key === nk), nh = nn && (nn.parent ? pos[nn.parent] : pos['hub:' + nn.project]);
+  $('nextg').innerHTML = np && !focus ? `<path d="M0 0 L${nh.x} ${nh.y} L${np.x} ${np.y}"/>` : '';
+  const nb = $('nextBtn');
+  nb.hidden = !nx || !!focus;
+  if (nx) nb.innerHTML = `<b>Next for you:</b> ${esc(nx.kind === 'claude' ? 'an answer from Unwall' : nn?.title || 'a chat')} →`;
   const busy = Object.values(threads).filter(t => !t.closed && ['working', 'queued'].includes(t.state)).length + desk.filter(c => c.state === 'working').length;
   $('stats').innerHTML = `${q.length} waiting for you · ${busy} working${airOnline ? '' : ' · <span class="off">your Mac is offline</span>'}`;
 }
@@ -381,6 +404,9 @@ function say(html, ms) {
   if (ms) sayTimer = setTimeout(() => { $('says').innerHTML = '' }, ms);
 }
 const mood = m => { $('me').classList.toggle('listening', m === 'listening'); $('me').classList.toggle('thinking', m === 'thinking') };
+// like Claude Jumper moving him on send: after he deals with one chat, the next one opens; never on its own
+function openNextSoon(ms = 450) { setTimeout(() => { const n = nextUp(); if (n && !focus && mode === 'idle' && $('ask').hidden) jump(n) }, ms) }
+$('nextBtn').onclick = () => { const n = nextUp(); if (n) jump(n) };
 const idleHint = () => !focus && mode === 'idle' && !pending && !$('says').innerHTML && say('<span class="hint">Click me to talk</span>');
 
 let mode = 'idle', rec, chunks = [], started = 0, into = null, audio;
@@ -434,7 +460,7 @@ async function send(text) {
   closeAsk();
   mood('thinking');
   say(it && it.kind !== 'claude' ? `${esc(text)}<br><span class="hint">→ ${esc(focusName())}</span>` : `${esc(text)}<br><span class="hint">finding where this goes…</span>`);
-  if (focus) { markSeen(it); closeFocus(false) }
+  if (focus) { markSeen(it); closeFocus(false); openNextSoon(1800) }
   await post('/api/one', body);
   setTimeout(poll, 200);
 }
@@ -462,7 +488,8 @@ async function jump(item) {
   $('fActs').innerHTML = `<span class="hint">Enter sends · Esc closes</span>` +
     (isDesk ? `<a class="btn" href="claude://claude.ai/epitaxy/${encodeURIComponent(item.desk)}">Open in Claude</a>` : '') +
     (item.kind === 'cross' ? `<button class="btn" data-cross="allow">Allow once</button><button class="btn" data-cross="deny">No</button>` : '') +
-    (item.id || (isDesk && ['new', 'asked'].includes(c.state)) ? `<button class="btn primary" data-act="got">Got it</button>` : '');
+    `<button class="btn" data-act="notnow" title="Skip it for now and open the next one">Not now</button>` +
+    (item.id || (isDesk && ['new', 'asked'].includes(c.state)) ? `<button class="btn primary" data-act="got" title="Mark it read and open the next one">Got it</button>` : '');
   $('fText').value = ''; grow();
   const f = $('focus');
   f.hidden = false;
@@ -517,7 +544,8 @@ $('fClose').onclick = () => closeFocus(true);
 $('fActs').onclick = e => {
   if (!focus) return;
   const it = focus.item, a = e.target.dataset.act, c = e.target.dataset.cross;
-  if (a === 'got') { markSeen(it); closeFocus(false) }
+  if (a === 'got') { markSeen(it); closeFocus(false); openNextSoon() }
+  if (a === 'notnow') { notNow.add(keyOf(it) + it.at); closeFocus(false); openNextSoon() }
   if (c) { post('/api/one', {text: c === 'allow' ? 'Allow once' : 'No', quote: it.thread, cross: c}); markSeen(it); closeFocus(false); setTimeout(poll, 200) }
 };
 $('gear').onclick = () => { $('settings').innerHTML = '<iframe src="/settings.html" title="Settings"></iframe>'; $('settings').classList.add('open') };
@@ -547,7 +575,7 @@ async function poll() {
     if (!booted) { booted = true; if (!(r.seen || []).length) cards().filter(x => x.kind !== 'ask').forEach(markSeen) }
     if (fresh.length) last = fresh.at(-1).id;
     threads = r.threads; airOnline = r.airOnline; dseen = {...(r.dseen || {}), ...dseen};
-    if (r.desk) { desk = r.desk; deskAt = r.deskAt }
+    if (r.desk) { desk = r.desk; deskAt = r.deskAt; jorder = r.jorder || jorder }
     for (const x of fresh) if (x.kind === 'you') said[x.id] = x.text.replace(/^(> .*\n?)+\n*/, '');
     // where did the last message go?
     if (pending) {
@@ -601,7 +629,7 @@ function mockFetch(u, o = {}) {
   })();
   const ok = o => Promise.resolve(new Response(JSON.stringify(o), {headers: {'content-type': 'application/json'}}));
   const push = x => { M.stream.push({id: ++M.seq, at: Date.now(), ...x}); return M.seq };
-  if (u.startsWith('/api/one?')) return ok({stream: M.stream.filter(x => x.id > +new URLSearchParams(u.split('?')[1]).get('after')), threads: structuredClone(M.threads), airOnline: true, seen: M.seen, dseen: M.dseen, desk: M.desk.map(c => ({...c, last: undefined})), deskAt: 1, settings: {}});
+  if (u.startsWith('/api/one?')) return ok({stream: M.stream.filter(x => x.id > +new URLSearchParams(u.split('?')[1]).get('after')), threads: structuredClone(M.threads), airOnline: true, seen: M.seen, dseen: M.dseen, desk: M.desk.map(c => ({...c, last: undefined})), deskAt: 1, jorder: {order: ['billmobi', 'gostock', 'peoplewiz', 'claude jumper', 'topc'], aliases: {}}, settings: {}});
   if (u.startsWith('/api/one/hear')) return ok({text: 'Billmobi: check the printer queue'});
   if (u === '/api/one/seen') { const b = JSON.parse(o.body); M.seen.push(...(b.ids || [])); Object.assign(M.dseen, b.desktop || {}); return ok({ok: true}) }
   if (u.startsWith('/api/one/desktop/')) return ok({chat: M.desk.find(c => c.id === decodeURIComponent(u.split('/').pop()))});

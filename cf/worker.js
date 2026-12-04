@@ -46,13 +46,14 @@ export class Box extends DurableObject {
       const after = Number(url.searchParams.get('after') || 0);
       const threads = Object.fromEntries(Object.entries(s.threads).map(([k, t]) => [k, {...t, log: undefined}]));
       // Kamal's desktop Claude chats, published by the relay; sent only when they changed since the page last had them
-      const d = Number(url.searchParams.get('d') || 0) !== (s.deskAt || 0) ? {desk: ((await this.ctx.storage.get('desk')) || []).map(c => ({...c, last: undefined})), deskAt: s.deskAt || 0} : {};
+      const d = Number(url.searchParams.get('d') || 0) !== (s.deskAt || 0) ? {desk: ((await this.ctx.storage.get('desk')) || []).map(c => ({...c, last: undefined})), deskAt: s.deskAt || 0, jorder: s.jorder || {}} : {};
       return json({stream: s.stream.filter(x => x.id > after), threads, settings: s.settings, airOnline: Date.now() - this.seen < 120000, usage: s.usage, seen: s.seenIds || [], dseen: s.dseen || {}, ...d});
     }
     const dm = p.match(/^\/api\/one\/desktop\/([\w-]+)$/);
     if (dm) return json({chat: ((await this.ctx.storage.get('desk')) || []).find(c => c.id === dm[1]) || null});
     if (p === '/api/relay/desktop' && req.method === 'POST') {
-      const {chats} = await body();
+      const {chats, order, aliases} = await body();
+      s.jorder = {order: (Array.isArray(order) ? order : []).slice(0, 30), aliases: aliases && typeof aliases === 'object' ? aliases : {}};
       await this.ctx.storage.put('desk', (Array.isArray(chats) ? chats : []).slice(0, 150).map(c => ({...c, last: String(c.last || '').slice(-4000)})));
       s.deskAt = Date.now(); await this.save(); return json({ok: true});
     }
