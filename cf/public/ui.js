@@ -31,6 +31,7 @@
   }
   // markdown parts go through the page's own sanitizer; component parts are built here, escaped
   window.uiRender = (text, md) => String(text || '').split(/```ui\s*\n([\s\S]*?)```/).map((part, i) => i % 2 ? block(part, md) : (part.trim() ? md(part) : '')).join('');
+  window.uiBlocks = text => [...String(text || '').matchAll(/```ui\s*\n([\s\S]*?)```/g)].map(m => block(m[1], () => '')).join('');
   window.uiStrip = text => String(text || '').replace(/```ui\s*\n[\s\S]*?```/g, '');
 
   document.addEventListener('click', e => {
@@ -58,7 +59,8 @@
 .ui-table{overflow-x:auto;border:1px solid var(--line,#ddd);border-radius:12px}
 .ui-table table{border-collapse:collapse;width:100%;font-size:14px}
 .ui-table th{text-align:left;font-weight:600;font-size:12px;color:var(--muted,#888);background:color-mix(in srgb,var(--line,#ddd) 35%,transparent)}
-.ui-table th,.ui-table td{padding:8px 12px;border-bottom:1px solid var(--line,#ddd);white-space:nowrap}
+.ui-table th,.ui-table td{padding:8px 12px;border-bottom:1px solid var(--line,#ddd);vertical-align:top;min-width:70px}
+.ui-table th{white-space:nowrap}
 .ui-table tr:last-child td{border-bottom:0}
 .ui-table td:not(:first-child){font-variant-numeric:tabular-nums}
 .ui-table a{color:var(--accent,#c96442);text-decoration:none}
