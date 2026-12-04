@@ -1,4 +1,4 @@
 # canvas
-Status: built, deployed to /canvas.
-For: talk to Unwall through a mascot; threads fan out radially; the one that needs you jumps up (topc-social/unwall-tasks#42).
-Test: open /canvas, click the mascot, talk, click again.
+Status (2026-12-05): live, PR kamal0808/unwall-chat#16 open, waiting on Kamal's try.
+For: canvas (mascot, desktop chats, Next pick) + answers in components (unwall-tasks#42–45, #47). Also carries PR #17 (instant routing).
+Test: /canvas.html#mock, open "TOPC House flats", "voice agent", "sticker printing" cards.

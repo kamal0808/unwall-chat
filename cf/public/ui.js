@@ -5,9 +5,10 @@
   const safeUrl = u => /^(https?:|data:image\/|data:video\/|\/)/i.test(String(u || '')) ? esc(u) : '';
   const say = (words, label) => `data-say="${esc(words)}"${label ? ` aria-label="${esc(label)}"` : ''}`;
   const num = v => typeof v === 'number' ? v.toLocaleString('en-IN') : esc(v);
+  const cell = v => /^https?:\/\/\S+$/.test(String(v)) ? `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(new URL(v).hostname.replace(/^www\./, ''))} ↗</a>` : num(v);
 
   const C = {
-    table: b => `<div class="ui-table"><table><thead><tr>${(b.columns || []).map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${(b.rows || []).map(r => `<tr>${(Array.isArray(r) ? r : Object.values(r)).map(c => `<td>${num(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`,
+    table: b => `<div class="ui-table"><table><thead><tr>${(b.columns || []).map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${(b.rows || []).map(r => `<tr>${(Array.isArray(r) ? r : Object.values(r)).map(c => `<td>${cell(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`,
     stats: b => `<div class="ui-stats">${(b.items || []).map(i => `<div class="ui-stat"><b>${num(i.value)}</b><span>${esc(i.label)}</span>${i.note ? `<small>${esc(i.note)}</small>` : ''}</div>`).join('')}</div>`,
     bars: b => { const max = Math.max(...(b.items || []).map(i => +i.value || 0), 1);
       return `<div class="ui-bars">${(b.items || []).map(i => `<div class="ui-bar"><span class="l">${esc(i.label)}</span><span class="t"><i style="width:${Math.max(2, (+i.value || 0) / max * 100)}%"></i></span><span class="v">${num(i.value)}${esc(b.unit || '')}</span></div>`).join('')}</div>` },
@@ -60,6 +61,7 @@
 .ui-table th,.ui-table td{padding:8px 12px;border-bottom:1px solid var(--line,#ddd);white-space:nowrap}
 .ui-table tr:last-child td{border-bottom:0}
 .ui-table td:not(:first-child){font-variant-numeric:tabular-nums}
+.ui-table a{color:var(--accent,#c96442);text-decoration:none}
 .ui-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
 .ui-stat{border:1px solid var(--line,#ddd);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;background:var(--card,transparent)}
 .ui-stat b{font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}
