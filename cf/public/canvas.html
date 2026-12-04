@@ -602,6 +602,22 @@ setInterval(poll, 1500);
 setInterval(drawRoutes, 3000);  // fades arrows even when nothing new arrives
 
 // ---------- #mock: fake threads and chats, sends nothing ----------
+const ui = o => '```ui\n' + JSON.stringify(o) + '\n```\n';
+const RICH = {
+  a5: 'Three offices fit under ₹18k. 41 City Hub is the one Firoz called about.\n\n' +
+    ui({type: 'stats', items: [{label: 'Cheapest', value: '₹12,000', note: 'Yerawada'}, {label: 'Your cap', value: '₹15,000'}, {label: 'Seen', value: 3}]}) +
+    ui({type: 'table', title: 'Offices near you', columns: ['Place', 'Rent', 'Seats', 'Visited'], rows: [['41 City Hub', '₹15,000', 4, '5 Nov'], ['Hadapsar Cowork', '₹12,000', 2, 'no'], ['Yerawada loft', '₹18,000', 6, 'no']]}) +
+    ui({type: 'choices', options: [{label: 'Call Firoz at 11', note: 'offer ₹15k for 11 months', rec: true}, {label: 'Visit Hadapsar first'}]}) +
+    'RECEIPT: 41 City Hub at ₹15k looks doable; Firoz is the one to call.',
+  a2: 'Draft is ready. Here is exactly what goes to Sayan.\n\n' +
+    ui({type: 'confirm', action: 'Send', to: 'Sayan', via: 'WhatsApp', text: 'Here is the canvas so far, see the Next button in action.', attachment: {kind: 'video', name: 'Screen Recording 2026-12-05 at 01.58.mov'}}) +
+    'RECEIPT: Waiting on your Send.',
+  a1: 'Sticker printing works now. Here is where each size stands.\n\n' +
+    ui({type: 'steps', items: [{text: 'Find the paper size bug', done: true}, {text: 'Ship 1.1.17 to Papa', done: true}, {text: 'Papa prints a real label'}]}) +
+    ui({type: 'bars', title: 'Prints this week', items: [{label: '50x30', value: 42}, {label: '38x25', value: 17}, {label: '100x50', value: 4}]}) +
+    ui({type: 'input', label: 'Which size does Papa use most?', placeholder: 'e.g. 50x30', button: 'Tell it'}) +
+    'RECEIPT: Sticker size 50x30 prints clean now.',
+};
 function mockFetch(u, o = {}) {
   const M = window.M ||= (() => {
     const now = Date.now(), m = 60e3;
@@ -638,7 +654,7 @@ function mockFetch(u, o = {}) {
   if (u.startsWith('/api/one/hear')) return ok({text: 'Billmobi: check the printer queue'});
   if (u === '/api/one/seen') { const b = JSON.parse(o.body); M.seen.push(...(b.ids || [])); Object.assign(M.dseen, b.desktop || {}); return ok({ok: true}) }
   if (u.startsWith('/api/one/desktop/')) return ok({chat: M.desk.find(c => c.id === decodeURIComponent(u.split('/').pop()))});
-  if (u.startsWith('/api/one/thread/')) { const t = M.threads[u.split('/').pop()]; return ok({thread: t, turns: [{role: 'user', text: t.last || 'Look into ' + t.name}, {role: 'claude', text: `**${t.name}**\n\n${t.receipt || 'Working on it.'}\n\n- checked the files\n- ran it once on the mini`}]}) }
+  if (u.startsWith('/api/one/thread/')) { const t = M.threads[u.split('/').pop()]; return ok({thread: t, turns: [{role: 'user', text: t.last || 'Look into ' + t.name}, {role: 'claude', text: RICH[t.id] || `**${t.name}**\n\n${t.receipt || 'Working on it.'}\n\n- checked the files\n- ran it once on the mini`}]}) }
   if (u === '/api/one') {
     const b = JSON.parse(o.body), re = push({kind: 'you', text: b.text, thread: b.quote, desktop: b.desktop});
     setTimeout(() => {

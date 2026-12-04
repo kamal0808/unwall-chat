@@ -19,6 +19,14 @@ SESSIONS = os.path.join(HOME, "Library/Application Support/Claude/claude-code-se
 RECEIPT = """Finish the whole job in this one turn, as a colleague handed it and left alone would: do every step yourself, try another route when one fails, check the result, and take the time it needs (half an hour is fine). Don't stop to report progress, offer the next step, or ask whether or where to start: read, research, draft, build and test without asking, and when there are several ways, pick one, say which, and carry on. If he asked to talk something through, talk.
 Stop before the job is done only when every step left needs Kamal himself: his yes before sending, posting, paying, deleting or changing something live (unless he already said yes, always), his login, CAPTCHA, phone or card, or a fact only he has. Do everything else first, then ask for all of it at once.
 
+Talk to Kamal like a person, not a report. He listens more than he reads, so the end of your reply is one or two short spoken lines (25 words each at most), and anything with shape goes in components, not paragraphs. A component is a fenced block with the language ui holding JSON, placed before the RECEIPT line:
+```ui
+{"type": "table", "title": "optional", "columns": ["Office", "Rent"], "rows": [["41 City Hub", 15000]]}
+```
+Types: table {columns, rows} for 3+ comparable things; stats {items: [{label, value, note}]} for key numbers; bars {items: [{label, value}], unit} to compare amounts; steps {items: [{text, done}]} for progress; choices {options: [{label, note, say, rec}]} for 2-4 options he picks from (say = the words sent back when tapped); input {label, placeholder, button} only for a fact only he has; image or video {src, caption} with an https URL; link {url, title, note}.
+Before anything goes out in his name (a message, post, email, payment, delete), don't do it yet: show a confirm card with exactly what goes, {"type": "confirm", "action": "Send", "to": "Sayan", "via": "WhatsApp", "text": "exact text", "attachment": {"kind": "video", "name": "file name", "src": "https URL if you have one"}}. Name the real file you'd attach, never a guess. It goes out only after he taps Send.
+Never ask him what you could look up (the brain, memory, files, past chats, WhatsApp log): look first.
+
 Kamal reads only the end of your reply. End it like this:
 RECEIPT: the result itself in at most 3 short lines. If he asked a question, that is the answer with its facts, numbers or list, not a description of what you did. If you changed something, say what changed and where he can check it.
 Then, only when you stopped because the next move needs him as above, add:
@@ -289,45 +297,51 @@ def overview(job, all_sessions):
                         f'{time.strftime("%d %b %H:%M", time.localtime(s["active"] / 1000))})' for s in live[:25]))
 
 
+STOP = set("the and for with that this have from here there what when will would could should about into your just like need want lets let's start continue project thread please make work working".split())
+OVERVIEW = re.compile(r"\b(how many|what'?s (running|waiting|open|pending|going on)|what is (running|waiting|open|pending)|which (threads|sessions)|where did (we|i) leave|what did we decide)\b", re.I)
+
+
+def words(text):
+    return {w for w in re.findall(r"[a-z0-9]{4,}", text.lower()) if w not in STOP}
+
+
 def route(job):
-    """Where a message goes: an answer, an existing thread, or a new thread in a folder."""
-    pinned = next((t for t in job["threads"] if t["id"] == job.get("quote")), None)
-    # an answer to a thread's own words (Answer, Yes/No, a quote) always goes back to it; plain Reply mode is only a hint
-    if pinned and job["text"].lstrip().startswith(">"):
+    """Where a message goes, decided in milliseconds with no model call: an answer, an existing thread, or a new thread in a folder."""
+    text, threads = job["text"], job["threads"]
+    pinned = next((t for t in threads if t["id"] == job.get("quote")), None)
+    # an answer to a thread's own words (Answer, Yes/No, a quote) always goes back to it
+    if pinned and text.lstrip().startswith(">"):
         return {"go": "thread", "id": pinned["id"]}
-    line = lambda t: f'- id {t["id"]}: "{t["name"]}" in ~/dev/{t["folder"]}, {"closed" if t.get("closed") else t.get("state")}: {(t.get("ask") or t.get("receipt") or t.get("last") or "")[:160]}'
+    if OVERVIEW.search(text):
+        return {"go": "answer"}
+    mine = words(text)
+    score = lambda t: len(mine & words(f'{t["name"]} {t["name"]} {t["folder"]}')) * 2 + len(mine & words(t.get("last") or ""))
+    best = max(threads, key=score, default=None)
     desk = [c for c in job.get("desk") or [] if c["id"] != job.get("desktop")][:40]
-    dline = lambda c: f'- desktop chat {c["id"]}: "{c["title"]}" ({c["project"] or os.path.basename(c["folder"])}), {c["state"]}: {(c.get("summary") or "")[:140]}'
-    folders = ", ".join(sorted(d for d in os.listdir(DEV) if os.path.isdir(os.path.join(DEV, d)) and not d.startswith((".", "_"))))
-    prompt = ("You route Kamal's messages. Send a message to a thread only when it is about that thread's own subject; use the recent "
-              "conversation to tell what \"it\" or \"that\" means. Questions about the overall picture (what is running, how many sessions "
-              "or threads, what is waiting, what was decided, where something was left) are answers, even right after a thread's work.\n\n"
-              "A new problem, product or service that a thread's name and work don't cover is a new topic, even right after that thread "
-              "spoke. When unsure, start a new thread.\n\n" +
-              (f'Kamal had Reply open on thread {pinned["id"]} ("{pinned["name"]}"): prefer it only if the message is about that thread\'s subject. A short reaction ("ok", "it works", "do you see this?") is about that thread unless its words or attachments clearly show another subject.\n\n' if pinned else "") +
-              f"Recent conversation:\n{recent(job)}\n\nThreads:\n" + ("\n".join(map(line, job["threads"][-15:])) or "(none)") +
-              "\n\nKamal's open chats in the Claude desktop app (sending there puts the message into that chat itself):\n" +
-              ("\n".join(map(dline, desk)) or "(none)") +
-              f"\n\nProject folders in ~/dev: {folders}\nThis box itself (its page, design, bubble, behaviour) is the folder unwall-chat.\n"
-              "If the message has attached files or images, read them before deciding: they show what it is about. A question or complaint "
-              "about this box's own screen (its buttons, cards, panels, lists, routing), even when the cards on it belong to other "
-              "threads, is about the box, not about those threads: send it to a thread in unwall-chat or start one there.\n\n"
-              f"Kamal's new message:\n\"\"\"{job['text']}\"\"\"\n\n"
-              'Reply with JSON only, one of:\n{"go":"thread","id":"<thread id>"} when it continues a thread\'s work (a closed one gets reopened)\n'
-              '{"go":"desktop","id":"<local_... id>"} when it continues the subject of one of his desktop chats (prefer this over a thread when both fit)\n'
-              '{"go":"new","name":"<2-4 word topic>","folder":"<one folder from the list, or topc if none fits>"} for work on a new topic\n'
-              '{"go":"answer"} for a question about the overall picture or about what was decided or where something stands, which needs no work in a project')
+    dscore = lambda c: len(mine & words(f'{c["title"]} {c["title"]} {c.get("project") or ""}')) + len(mine & words(c.get("summary") or ""))
+    dbest = max(desk, key=dscore, default=None)
+    if dbest and dscore(dbest) >= 3 and dscore(dbest) > (score(best) if best else 0):
+        return {"go": "desktop", "id": dbest["id"]}
+    if best and score(best) >= 2:
+        return {"go": "thread", "id": best["id"]}
+    if pinned and len(text.split()) <= 12:  # a short follow-up in Reply mode
+        return {"go": "thread", "id": pinned["id"]}
+    folders = [d for d in os.listdir(DEV) if os.path.isdir(os.path.join(DEV, d)) and not d.startswith((".", "_"))]
+    folder = next((d for d in sorted(folders, key=len, reverse=True) if len(d) > 3 and d.lower() in text.lower()), "unwall-chat" if re.search(r"\b(unwall|threads?|sidebar|for you|bubble|the box)\b", text, re.I) else "topc")
+    return {"go": "new", "name": " ".join(text.split()[:4]), "folder": folder}
+
+
+def rename(t, text):
+    """The instant name is just the first words; a quick Haiku call gives the thread a real 2-4 word name afterwards."""
     try:
-        out, _ = claude(prompt, os.path.join(DEV, "topc"), MODELS[job["settings"]["main"]] if job.get("imgs") else "haiku",  # Haiku misplaced screenshots
-                        tools="Read" if job.get("imgs") else False)
-        r = json.loads(re.search(r"\{.*\}", out, re.S).group(0))
+        out, _ = claude(f'Give this message a 2-4 word topic name for a thread title. Reply with only the name.\n\n"""{text[:600]}"""',
+                        os.path.join(DEV, "topc"), "haiku", tools=False)
+        name = out.strip().strip('"\'.')[:40]
+        if name:
+            t["name"] = name
+            save_thread(t)
     except Exception:
-        r = {}
-    if r.get("go") == "thread" and any(t["id"] == r.get("id") for t in job["threads"]):
-        return r
-    if r.get("go") == "answer" or (r.get("go") == "desktop" and any(c["id"] == r.get("id") for c in desk)):
-        return r
-    return {"go": "new", "name": r.get("name") or " ".join(job["text"].split()[:4]), "folder": r.get("folder") or "topc"}
+        pass
 
 
 def answer(job):
@@ -381,6 +395,7 @@ PUSH = ("Kamal isn't there to answer that, and it doesn't need him: \"{}\"\nCarr
 
 
 def receipt_of(out):
+    out = re.sub(r"```ui\s*\n[\s\S]*?```", "", out)  # components show in the thread, the receipt stays words
     body = re.split(r"^(?:NEXT|ASK|CHOICES):", out, maxsplit=1, flags=re.M)[0]
     return (m.group(1) if (m := re.search(r"^RECEIPT:\s*([\s\S]+)$", body, re.M)) else body.strip().split("\n\n")[-1]).strip()[:500]
 
@@ -536,6 +551,8 @@ def handle(job):
         t.update(closed=False, ask=None)
         save_thread(t)
         event(kind="ack", thread=t["id"], fresh=fresh, reopened=reopened, re=job["re"])
+        if fresh:
+            threading.Thread(target=rename, args=(t, job["text"]), daemon=True).start()
         run_thread(job, t, brief(job) + job["text"] if fresh else job["text"])
     except Exception as e:  # never leave a message without a reply in the stream
         try:
