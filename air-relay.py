@@ -184,35 +184,46 @@ def overview(job, all_sessions):
                         f'{time.strftime("%d %b %H:%M", time.localtime(s["active"] / 1000))})' for s in live[:25]))
 
 
+STOP = set("the and for with that this have from here there what when will would could should about into your just like need want lets let's start continue project thread please make work working".split())
+OVERVIEW = re.compile(r"\b(how many|what'?s (running|waiting|open|pending|going on)|what is (running|waiting|open|pending)|which (threads|sessions)|where did (we|i) leave|what did we decide)\b", re.I)
+
+
+def words(text):
+    return {w for w in re.findall(r"[a-z0-9]{4,}", text.lower()) if w not in STOP}
+
+
 def route(job):
-    """Where a message goes: an answer, an existing thread, or a new thread in a folder."""
-    pinned = next((t for t in job["threads"] if t["id"] == job.get("quote")), None)
-    # an answer to a thread's own words (Answer, Yes/No, a quote) always goes back to it; plain Reply mode is only a hint
-    if pinned and job["text"].lstrip().startswith(">"):
+    """Where a message goes, decided in milliseconds with no model call: an answer, an existing thread, or a new thread in a folder."""
+    text, threads = job["text"], job["threads"]
+    pinned = next((t for t in threads if t["id"] == job.get("quote")), None)
+    # an answer to a thread's own words (Answer, Yes/No, a quote) always goes back to it
+    if pinned and text.lstrip().startswith(">"):
         return {"go": "thread", "id": pinned["id"]}
-    line = lambda t: f'- id {t["id"]}: "{t["name"]}" in ~/dev/{t["folder"]}, {"closed" if t.get("closed") else t.get("state")}: {(t.get("ask") or t.get("receipt") or t.get("last") or "")[:160]}'
-    folders = ", ".join(sorted(d for d in os.listdir(DEV) if os.path.isdir(os.path.join(DEV, d)) and not d.startswith((".", "_"))))
-    prompt = ("You route Kamal's messages. Send a message to a thread only when it is about that thread's own subject; use the recent "
-              "conversation to tell what \"it\" or \"that\" means. Questions about the overall picture (what is running, how many sessions "
-              "or threads, what is waiting, what was decided, where something was left) are answers, even right after a thread's work.\n\n"
-              "A new problem, product or service that a thread's name and work don't cover is a new topic, even right after that thread "
-              "spoke. When unsure, start a new thread.\n\n" +
-              (f'Kamal had Reply open on thread {pinned["id"]} ("{pinned["name"]}"): prefer it only if the message is about that thread\'s subject.\n\n' if pinned else "") +
-              f"Recent conversation:\n{recent(job)}\n\nThreads:\n" + ("\n".join(map(line, job["threads"][-15:])) or "(none)") +
-              f"\n\nProject folders in ~/dev: {folders}\nThis box itself (its page, design, bubble, behaviour) is the folder unwall-chat.\n\nKamal's new message:\n\"\"\"{job['text']}\"\"\"\n\n"
-              'Reply with JSON only, one of:\n{"go":"thread","id":"<thread id>"} when it continues a thread\'s work (a closed one gets reopened)\n'
-              '{"go":"new","name":"<2-4 word topic>","folder":"<one folder from the list, or topc if none fits>"} for work on a new topic\n'
-              '{"go":"answer"} for a question about the overall picture or about what was decided or where something stands, which needs no work in a project')
+    if OVERVIEW.search(text):
+        return {"go": "answer"}
+    mine = words(text)
+    score = lambda t: len(mine & words(f'{t["name"]} {t["name"]} {t["folder"]}')) * 2 + len(mine & words(t.get("last") or ""))
+    best = max(threads, key=score, default=None)
+    if best and score(best) >= 2:
+        return {"go": "thread", "id": best["id"]}
+    if pinned and len(text.split()) <= 12:  # a short follow-up in Reply mode
+        return {"go": "thread", "id": pinned["id"]}
+    folders = [d for d in os.listdir(DEV) if os.path.isdir(os.path.join(DEV, d)) and not d.startswith((".", "_"))]
+    folder = next((d for d in sorted(folders, key=len, reverse=True) if len(d) > 3 and d.lower() in text.lower()), "unwall-chat" if re.search(r"\\b(unwall|threads?|sidebar|for you|bubble|the box)\\b", text, re.I) else "topc")
+    return {"go": "new", "name": " ".join(text.split()[:4]), "folder": folder}
+
+
+def rename(t, text):
+    """The instant name is just the first words; a quick Haiku call gives the thread a real 2-4 word name afterwards."""
     try:
-        out, _ = claude(prompt, os.path.join(DEV, "topc"), "haiku", tools=False)
-        r = json.loads(re.search(r"\{.*\}", out, re.S).group(0))
+        out, _ = claude(f'Give this message a 2-4 word topic name for a thread title. Reply with only the name.\n\n"""{text[:600]}"""',
+                        os.path.join(DEV, "topc"), "haiku", tools=False)
+        name = out.strip().strip('"\'.')[:40]
+        if name:
+            t["name"] = name
+            save_thread(t)
     except Exception:
-        r = {}
-    if r.get("go") == "thread" and any(t["id"] == r.get("id") for t in job["threads"]):
-        return r
-    if r.get("go") == "answer":
-        return r
-    return {"go": "new", "name": r.get("name") or " ".join(job["text"].split()[:4]), "folder": r.get("folder") or "topc"}
+        pass
 
 
 def answer(job):
@@ -376,6 +387,8 @@ def handle(job):
         t.update(closed=False, ask=None)
         save_thread(t)
         event(kind="ack", thread=t["id"], fresh=fresh, reopened=reopened, re=job["re"])
+        if fresh:
+            threading.Thread(target=rename, args=(t, job["text"]), daemon=True).start()
         run_thread(job, t, brief(job) + job["text"] if fresh else job["text"])
     except Exception as e:  # never leave a message without a reply in the stream
         try:
