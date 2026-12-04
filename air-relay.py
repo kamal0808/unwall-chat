@@ -102,7 +102,7 @@ def save_thread(t, log=None):
     call("/api/relay/thread", {"thread": t, "log": log or []}, timeout=30)
 
 
-def claude(prompt, cwd, model, resume=None, append=None, tools=True, fork=False, tid=None):
+def claude(prompt, cwd, model, resume=None, append=None, tools=True, fork=False, tid=None, quick=False):
     cwd = cwd if os.path.isdir(cwd) else os.path.join(DEV, "topc")
     env = dict(os.environ, PATH=f"{HOME}/.local/bin:/opt/homebrew/bin:/usr/bin:/bin", UNWALL_RELAY="1")
     top = os.path.relpath(cwd, DEV).split(os.sep)[0]
@@ -117,6 +117,8 @@ def claude(prompt, cwd, model, resume=None, append=None, tools=True, fork=False,
         cmd += ["--resume", resume] + (["--fork-session"] if fork else [])
     if tools is not True:
         cmd += ["--tools", tools or ""]
+    if quick:  # a one-shot summary: no MCP servers, skills, user hooks or saved session, so it starts fast
+        cmd += ["--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--setting-sources", "project"]
     p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=3600)
     r = json.loads(p.stdout or "{}")
     if p.returncode or r.get("is_error"):
@@ -312,7 +314,7 @@ NOTE_PROMPT = """Here is the end of a conversation between Kamal and Claude (cha
 
 def build_note(c, ask=None):
     """The always-ready note for one desktop chat; `ask` is the model call (stubbed in tests)."""
-    ask = ask or (lambda p: claude(p, DEV, "haiku", tools=False)[0])
+    ask = ask or summarize
     mt, turns = desk_turns(c["cli"])
     if not mt or not turns:
         return None
@@ -333,6 +335,24 @@ def upload_media(sha, mime, raw):
     req = urllib.request.Request(f"{SERVER}/api/relay/media?name={key}", raw, {"content-type": mime, "authorization": f"Bearer {CFG.get('UNWALL_KEY', '')}", "user-agent": "unwall-relay/1"})
     urllib.request.urlopen(req, timeout=60).read()
     SENT_MEDIA.add(key)
+
+
+def summarize(prompt):
+    """Gemini Flash through the worker; claude -p only if that fails (it takes about a minute to start)."""
+    try:
+        return call("/api/relay/summarize", {"prompt": prompt}, timeout=60)[1]["text"]
+    except Exception:
+        return claude(prompt, DEV, "haiku", tools=False, quick=True)[0]
+
+
+def note_loop():
+    """Chat notes on their own thread, so a slow note never holds up the chats list."""
+    while not HALT.is_set():
+        try:
+            publish_notes(desktop_chats(), budget=8)
+        except Exception as e:
+            print("notes:", str(e)[:200], flush=True)
+        HALT.wait(20)
 
 
 def publish_notes(chats, budget=4):
@@ -387,7 +407,6 @@ def publish_desktop():
                 if mt and turns and hsent.get(c["id"]) != mt:
                     call("/api/relay/desktop-turns", {"id": c["id"], "turns": turns}, timeout=30)
                     hsent[c["id"]] = mt
-            publish_notes(chats)
         except Exception as e:
             print("desktop chats:", str(e)[:200], flush=True)
         HALT.wait(20)
@@ -773,6 +792,7 @@ def main():
     # a thread can run for an hour, and the box must not go deaf for that long
     signal.signal(signal.SIGTERM, lambda *_: HALT.set())
     threading.Thread(target=publish_desktop, daemon=True).start()
+    threading.Thread(target=note_loop, daemon=True).start()
     workers = []
     while not HALT.is_set() or any(w.is_alive() for w in workers):
         try:

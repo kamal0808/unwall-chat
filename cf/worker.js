@@ -56,6 +56,17 @@ export default {
       const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {audio: btoa(bin), language: 'en', initial_prompt: (url.searchParams.get('hint') || '').slice(0, 600)});
       return json({text: (r.text || '').trim()});
     }
+    // quick summaries for the relay's chat notes, on Gemini Flash: seconds instead of a minute of claude -p start-up
+    if (url.pathname === '/api/relay/summarize' && req.method === 'POST') {
+      if (!env.GEMINI_API_KEY) return json({error: 'no key'}, 503);
+      const {prompt} = await req.json().catch(() => ({}));
+      if (!prompt || prompt.length > 200000) return json({error: 'bad prompt'}, 400);
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {method: 'POST', headers: {'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY},
+        body: JSON.stringify({contents: [{role: 'user', parts: [{text: prompt}]}], generationConfig: {temperature: 0.2}})});
+      const j = await r.json().catch(() => ({}));
+      const text = (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('');
+      return text ? json({text}) : json({error: 'no answer', status: r.status}, 502);
+    }
     // a live voice call with the mascot: the browser talks to Gemini Live with a one-use token, never the key
     if (url.pathname === '/api/one/voice' && req.method === 'POST') {
       if (!env.GEMINI_API_KEY) return json({error: 'no voice key yet'}, 503);
