@@ -171,6 +171,7 @@ body.focused #says { left: 50% !important; top: auto !important; bottom: 132px; 
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<script src="/ui.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const MOCK = /mock/.test(location.hash);
@@ -188,7 +189,7 @@ window.fetch = MOCK ? mockFetch : (u, o = {}) => rawFetch(u, {...o, headers: {..
 });
 const post = (u, b) => fetch(u, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)});
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
-const md = t => DOMPurify.sanitize(marked.parse(String(t || '').replace(/^(NEXT|ASK|CHOICES|CROSS):[\s\S]*$/m, '').replace(/^RECEIPT:\s*/gm, '')));
+const md = t => uiRender(String(t || '').replace(/^(NEXT|ASK|CHOICES|CROSS):[\s\S]*$/m, '').replace(/^RECEIPT:\s*/gm, ''), p => DOMPurify.sanitize(marked.parse(p)));
 const short = f => String(f || 'topc').replace(/\/+$/, '').split('/').pop();
 // one colour per project, the same every visit
 const hue = p => [...String(p)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 17);
@@ -464,6 +465,10 @@ async function send(text) {
   await post('/api/one', body);
   setTimeout(poll, 200);
 }
+
+// a button or box inside an answer replies to that chat, like typing it
+document.addEventListener('unwall-say', e => send(e.detail.words));
+document.addEventListener('unwall-change', () => { $('fText').value = 'Change it: '; grow(); $('fText').focus() });
 
 // ---------- the card that jumps out ----------
 const deskById = id => desk.find(c => c.id === id);
