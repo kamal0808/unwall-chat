@@ -229,10 +229,19 @@ def deliver(job, chat):
         out, _ = claude(prompt, os.path.join(DEV, "topc"), "haiku", tools="ListAgents,SendMessage,ToolSearch")
     except Exception as e:
         out = f"failed: {e}"
+    event(kind="ack", desktop=chat["id"], title=chat["title"], re=job["re"])
     if "SENT" in out and "NOT_RUNNING" not in out:
-        return event(kind="ack", desktop=chat["id"], title=chat["title"], re=job["re"])
-    event(kind="claude", re=job["re"], text=f'"{chat["title"]}" isn\'t running in the Claude app, so it couldn\'t take this. '
-          f"Open it from its card (Open in Claude) and say it there.\n\nWhat you said: {job['text']}")
+        return
+    # not running in the app: continue that same chat here (its own transcript, not a copy); the app shows the turn when opened
+    d = next((x for x in jumper_mod().load() if x.get("sessionId") == chat["id"]), {})
+    try:
+        if not d.get("cliSessionId"):
+            raise RuntimeError("the chat has no transcript yet")
+        out, _ = claude(f"{job['text']}\n\n(Kamal said this in Unwall's canvas while this chat was closed.)", d.get("originCwd") or os.path.join(DEV, "topc"),
+                        MODELS[job["settings"]["threads"]], d["cliSessionId"], RECEIPT + guidance(job))
+        event(kind="claude", re=job["re"], text=f'**{chat["title"]}** (wasn\'t open, so it carried on here; the full reply is in that chat):\n\n{receipt_of(out)}')
+    except Exception as e:
+        event(kind="claude", re=job["re"], text=f'Couldn\'t reach "{chat["title"]}": {str(e)[:160]}. Open it from its card (Open in Claude) and say it there.\n\nWhat you said: {job["text"]}')
 
 
 def last_words(s):
