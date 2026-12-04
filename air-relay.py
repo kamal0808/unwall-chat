@@ -195,6 +195,47 @@ def last_reply(sid):
     return TAILS[f][1]
 
 
+HIST = {}
+
+
+def history(sid, keep=40):
+    """A desktop chat's recent conversation, Kamal's words and Claude's text only, from the end of its transcript."""
+    files = glob.glob(os.path.join(HOME, ".claude/projects", "*", f"{sid}.jsonl")) if sid else []
+    if not files:
+        return None, []
+    f = max(files, key=os.path.getmtime)
+    mt = os.path.getmtime(f)
+    if HIST.get(f, (0,))[0] == mt:
+        return mt, HIST[f][1]
+    with open(f, "rb") as h:
+        size = h.seek(0, 2)
+        h.seek(max(0, size - 2_000_000))
+        lines = h.read().decode("utf-8", "ignore").splitlines()
+    turns = []
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if r.get("isSidechain") or r.get("isMeta"):
+            continue
+        c = (r.get("message") or {}).get("content")
+        texts = [c] if isinstance(c, str) else [b.get("text", "") for b in c or [] if isinstance(b, dict) and b.get("type") == "text"]
+        t = "\n".join(texts).strip()
+        if not t or t.startswith(("<command-", "<local-command", "<system-reminder", "Caveat:")):
+            continue
+        role = "user" if r.get("type") == "user" else "claude" if r.get("type") == "assistant" else None
+        if not role:
+            continue
+        if turns and turns[-1]["role"] == role == "claude":
+            turns[-1]["text"] += "\n\n" + t
+        else:
+            turns.append({"role": role, "text": t})
+    turns = [{**x, "text": x["text"][-3000:]} for x in turns[-keep:]]
+    HIST[f] = (mt, turns)
+    return mt, turns
+
+
 def desktop_chats():
     """Kamal's open desktop chats of the last week, as the canvas draws them: linked by session id, never copied."""
     m, now = jumper_mod(), time.time() * 1000
@@ -208,21 +249,27 @@ def desktop_chats():
         out.append({"id": d["sessionId"], "title": d.get("title") or "Untitled", "folder": d.get("originCwd") or "",
                     "project": m.project(d, cfg, order) or "", "parent": (d.get("spawnedFrom") or {}).get("sessionId"),
                     "state": st, "summary": s.get("status_detail") or "", "needs": s.get("needs_action") or "",
-                    "active": d.get("lastActivityAt") or 0, "last": last_reply(d.get("cliSessionId"))})
+                    "active": d.get("lastActivityAt") or 0, "last": last_reply(d.get("cliSessionId")), "cli": d.get("cliSessionId")})
     return sorted(out, key=lambda c: -c["active"])
 
 
 def publish_desktop():
-    sent = None
+    sent, hsent = None, {}
     while not HALT.is_set():
         try:
             chats = desktop_chats()
             order, cfg = jumper_mod().jumper()  # Claude Jumper's project order, so the canvas picks the same next chat
-            body = {"chats": chats, "order": order, "aliases": cfg.get("aliases") or {}}
+            body = {"chats": [{k: v for k, v in c.items() if k != "cli"} for c in chats], "order": order, "aliases": cfg.get("aliases") or {}}
             h = hashlib.md5(json.dumps(body, sort_keys=True).encode()).hexdigest()
             if h != sent:
                 call("/api/relay/desktop", body, timeout=30)
                 sent = h
+            # each chat's history goes up on its own, only when its transcript changed
+            for c in chats:
+                mt, turns = history(c["cli"])
+                if mt and turns and hsent.get(c["id"]) != mt:
+                    call("/api/relay/desktop-turns", {"id": c["id"], "turns": turns}, timeout=30)
+                    hsent[c["id"]] = mt
         except Exception as e:
             print("desktop chats:", str(e)[:200], flush=True)
         HALT.wait(20)

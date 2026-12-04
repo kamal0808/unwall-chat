@@ -50,7 +50,15 @@ export class Box extends DurableObject {
       return json({stream: s.stream.filter(x => x.id > after), threads, settings: s.settings, airOnline: Date.now() - this.seen < 120000, usage: s.usage, seen: s.seenIds || [], dseen: s.dseen || {}, ...d});
     }
     const dm = p.match(/^\/api\/one\/desktop\/([\w-]+)$/);
-    if (dm) return json({chat: ((await this.ctx.storage.get('desk')) || []).find(c => c.id === dm[1]) || null});
+    if (dm) return json({chat: ((await this.ctx.storage.get('desk')) || []).find(c => c.id === dm[1]) || null, turns: (await this.ctx.storage.get('dt:' + dm[1])) || []});
+    if (p === '/api/relay/desktop-turns' && req.method === 'POST') {
+      const {id, turns} = await body();
+      if (!/^local_[\w-]+$/.test(id || '')) return json({error: 'bad id'}, 400);
+      // one key per chat, kept under the 128 KB value limit
+      let t = (Array.isArray(turns) ? turns : []).slice(-40).map(x => ({role: x.role === 'user' ? 'user' : 'claude', text: String(x.text || '').slice(-3000)}));
+      while (t.length > 1 && JSON.stringify(t).length > 100000) t = t.slice(1);
+      await this.ctx.storage.put('dt:' + id, t); return json({ok: true});
+    }
     if (p === '/api/relay/desktop' && req.method === 'POST') {
       const {chats, order, aliases} = await body();
       s.jorder = {order: (Array.isArray(order) ? order : []).slice(0, 30), aliases: aliases && typeof aliases === 'object' ? aliases : {}};
@@ -141,7 +149,7 @@ export class Box extends DurableObject {
       const {thread, log} = await body();
       if (!thread?.id) return json({error: 'no thread id'}, 400);
       const t = s.threads[thread.id] = {...(s.threads[thread.id] || {}), ...thread};
-      if (log?.length) t.log = (t.log || []).concat(log).slice(-60);
+      if (log?.length) t.log = (t.log || []).concat(log).slice(-200);
       await this.save(); return json({ok: true});
     }
     return json({error: 'not found'}, 404);

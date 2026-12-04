@@ -131,6 +131,8 @@ body.focused #says { left: 50% !important; top: auto !important; bottom: 132px; 
 .headline { font: 500 19px/1.4 Georgia, serif; margin: 4px 0 10px; white-space: pre-line; }
 details.full { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
 details.full summary { cursor: pointer; color: var(--muted); font-size: 13px; min-height: 32px; display: flex; align-items: center; }
+.turn.you { align-self: flex-end; margin: 14px 0 8px auto; max-width: 85%; width: fit-content; background: var(--bubble); border-radius: 14px 14px 4px 14px; padding: 8px 12px; white-space: pre-wrap; font-size: 14px; }
+.turn.claude { margin-bottom: 6px; }
 </style>
 </head>
 <body>
@@ -473,6 +475,10 @@ async function send(text) {
 document.addEventListener('unwall-say', e => send(e.detail.words));
 document.addEventListener('unwall-change', () => { $('fText').value = 'Change it: '; grow(); $('fText').focus() });
 
+// the whole conversation, oldest first; scroll up to read back
+const cleanYou = t => t.split(/Kamal's (?:new )?message:\s*/i).pop().replace(/^(> .*\n?)+\n*/, '').replace(/\n*\(Said by Kamal in Unwall's canvas[\s\S]*$/, '').trim();
+const convo = turns => turns.map(x => x.role === 'user' ? `<div class="turn you">${esc(cleanYou(x.text).slice(-1200))}</div>` : `<div class="turn claude">${md(x.text)}</div>`).join('');
+
 // ---------- the card that jumps out ----------
 const deskById = id => desk.find(c => c.id === id);
 const focusName = () => { const it = focus?.item; return !it ? '' : it.kind === 'claude' ? 'Unwall' : it.kind === 'desk' ? deskById(it.desk)?.title || 'chat' : threads[it.thread]?.name || 'thread' };
@@ -509,7 +515,7 @@ async function jump(item) {
     const r = await (await fetch('/api/one/desktop/' + encodeURIComponent(item.desk))).json().catch(() => ({}));
     if (focus?.item !== item) return;
     const ch = r.chat || c, ask = ch.needs || (ch.state === 'asked' && ch.summary);
-    $('fBody').innerHTML = (ch.last ? md(ch.last) : `<p>${esc(ch.summary || 'Nothing to show yet.')}</p>`) + (ask ? `<div class="ask">${esc(ask)}</div>` : '');
+    $('fBody').innerHTML = (r.turns?.length ? convo(r.turns) : ch.last ? md(ch.last) : `<p>${esc(ch.summary || 'Nothing to show yet.')}</p>`) + (ask ? `<div class="ask">${esc(ask)}</div>` : '');
     $('fBody').scrollTop = $('fBody').scrollHeight;
   } else if (item.kind !== 'claude' && item.thread) {
     const r = await (await fetch('/api/one/thread/' + item.thread)).json().catch(() => ({}));
@@ -519,10 +525,11 @@ async function jump(item) {
     // the answer first, big; its components under it; the long text folded away
     const head = t.receipt || (item.kind === 'receipt' && item.text), blocks = lastClaude ? uiBlocks(lastClaude.text) : '';
     const youSaid = lastYou && lastYou.text.split(/Kamal's (?:new )?message:\s*/i).pop().replace(/^(> .*\n?)+\n*/, '').replace(/^"+|"+$/g, '').slice(-300);
-    $('fBody').innerHTML = (youSaid ? `<p class="you">You: ${esc(youSaid)}</p>` : '') +
+    const earlier = lastYou ? turns.slice(0, turns.lastIndexOf(lastYou)) : [];
+    $('fBody').innerHTML = (earlier.length ? convo(earlier) : '') + (youSaid ? `<div class="turn you">${esc(youSaid)}</div>` : '') +
       (head && lastClaude ? `<p class="headline">${esc(head)}</p>${blocks}<details class="full"><summary>Full reply</summary>${md(uiStrip(lastClaude.text).replace(/^RECEIPT:[\s\S]*$/m, ''))}</details>`
         : lastClaude ? md(lastClaude.text) : `<p>${esc(item.text || t.receipt || 'Nothing here yet.')}</p>`) + (ask ? `<div class="ask">${esc(ask)}</div>` : '');
-    $('fBody').scrollTop = ask ? $('fBody').scrollHeight : 0;
+    $('fBody').scrollTop = earlier.length || ask ? $('fBody').scrollHeight : 0;
   }
 }
 function closeFocus(pause) {
@@ -660,7 +667,7 @@ function mockFetch(u, o = {}) {
   if (u.startsWith('/api/one?')) return ok({stream: M.stream.filter(x => x.id > +new URLSearchParams(u.split('?')[1]).get('after')), threads: structuredClone(M.threads), airOnline: true, seen: M.seen, dseen: M.dseen, desk: M.desk.map(c => ({...c, last: undefined})), deskAt: 1, jorder: {order: ['billmobi', 'gostock', 'peoplewiz', 'claude jumper', 'topc'], aliases: {}}, settings: {}});
   if (u.startsWith('/api/one/hear')) return ok({text: 'Billmobi: check the printer queue'});
   if (u === '/api/one/seen') { const b = JSON.parse(o.body); M.seen.push(...(b.ids || [])); Object.assign(M.dseen, b.desktop || {}); return ok({ok: true}) }
-  if (u.startsWith('/api/one/desktop/')) return ok({chat: M.desk.find(c => c.id === decodeURIComponent(u.split('/').pop()))});
+  if (u.startsWith('/api/one/desktop/')) { const c = M.desk.find(c => c.id === decodeURIComponent(u.split('/').pop())); return ok({chat: c, turns: [1, 2, 3, 4].flatMap(i => [{role: 'user', text: `Step ${i} for ${c.title}?`}, {role: 'claude', text: `Step ${i} done.\n\n- checked it\n- nothing else open`}])}) }
   if (u.startsWith('/api/one/thread/')) { const t = M.threads[u.split('/').pop()]; return ok({thread: t, turns: [{role: 'user', text: t.last || 'Look into ' + t.name}, {role: 'claude', text: RICH[t.id] || `**${t.name}**\n\n${t.receipt || 'Working on it.'}\n\n- checked the files\n- ran it once on the mini`}]}) }
   if (u === '/api/one') {
     const b = JSON.parse(o.body), re = push({kind: 'you', text: b.text, thread: b.quote, desktop: b.desktop});
