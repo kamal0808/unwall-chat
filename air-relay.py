@@ -345,11 +345,15 @@ def summarize(prompt):
         return claude(prompt, DEV, "haiku", tools=False, quick=True)[0]
 
 
+CLIENT = re.compile(r"gostock|stockup|qbd|quickbooks|peoplewiz|dashoz|apricot|timey", re.I)
+
+
 def note_loop():
     """Chat notes on their own thread, so a slow note never holds up the chats list."""
     while not HALT.is_set():
         try:
-            publish_notes(desktop_chats(), budget=8)
+            # client work (GoStock, PeopleWiz) stays off the free Gemini tier, which Google may learn from
+            publish_notes([c for c in desktop_chats() if not CLIENT.search(f'{c["project"]} {c["folder"]}')], budget=8)
         except Exception as e:
             print("notes:", str(e)[:200], flush=True)
         HALT.wait(20)
