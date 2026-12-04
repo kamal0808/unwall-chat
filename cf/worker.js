@@ -10,6 +10,15 @@ export default {
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     // one key for the page and the relay; the page keeps it in localStorage
     if (req.headers.get('authorization') !== `Bearer ${env.UNWALL_KEY}`) return json({error: 'locked'}, 401);
+    // voice from the canvas: the browser records, Workers AI (Whisper) writes it down, so it works in every browser
+    if (url.pathname === '/api/one/hear' && req.method === 'POST') {
+      const b = new Uint8Array(await req.arrayBuffer());
+      if (!b.length || b.length > 10e6) return json({error: 'no audio or too long'}, 400);
+      let bin = '';
+      for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+      const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {audio: btoa(bin), language: 'en', initial_prompt: (url.searchParams.get('hint') || '').slice(0, 600)});
+      return json({text: (r.text || '').trim()});
+    }
     return env.BOX.get(env.BOX.idFromName('kamal')).fetch(req);
   },
 };
@@ -36,22 +45,34 @@ export class Box extends DurableObject {
     if (p === '/api/one' && req.method === 'GET') {
       const after = Number(url.searchParams.get('after') || 0);
       const threads = Object.fromEntries(Object.entries(s.threads).map(([k, t]) => [k, {...t, log: undefined}]));
-      return json({stream: s.stream.filter(x => x.id > after), threads, settings: s.settings, airOnline: Date.now() - this.seen < 120000, usage: s.usage, seen: s.seenIds || []});
+      // Kamal's desktop Claude chats, published by the relay; sent only when they changed since the page last had them
+      const d = Number(url.searchParams.get('d') || 0) !== (s.deskAt || 0) ? {desk: ((await this.ctx.storage.get('desk')) || []).map(c => ({...c, last: undefined})), deskAt: s.deskAt || 0} : {};
+      return json({stream: s.stream.filter(x => x.id > after), threads, settings: s.settings, airOnline: Date.now() - this.seen < 120000, usage: s.usage, seen: s.seenIds || [], dseen: s.dseen || {}, ...d});
+    }
+    const dm = p.match(/^\/api\/one\/desktop\/([\w-]+)$/);
+    if (dm) return json({chat: ((await this.ctx.storage.get('desk')) || []).find(c => c.id === dm[1]) || null});
+    if (p === '/api/relay/desktop' && req.method === 'POST') {
+      const {chats} = await body();
+      await this.ctx.storage.put('desk', (Array.isArray(chats) ? chats : []).slice(0, 150).map(c => ({...c, last: String(c.last || '').slice(-4000)})));
+      s.deskAt = Date.now(); await this.save(); return json({ok: true});
     }
     if (p === '/api/one' && req.method === 'POST') {
-      const {text, quote, revive, images, cross} = await body();
+      const {text, quote, revive, images, cross, desktop} = await body();
       const imgs = (Array.isArray(images) ? images : []).filter(i => typeof i === 'string' && i.startsWith('data:') && i.length < 1.8e6).slice(0, 4);
       if (typeof text !== 'string' || (!text.trim() && !imgs.length)) return json({error: 'empty message'}, 400);
-      const you = this.push({kind: 'you', text: text.trim(), images: imgs.length, ...(quote && s.threads[quote] ? {thread: quote} : {})});
+      const desk = typeof desktop === 'string' && /^local_[\w-]+$/.test(desktop) ? desktop : null;
+      const you = this.push({kind: 'you', text: text.trim(), images: imgs.length, ...(quote && s.threads[quote] ? {thread: quote} : {}), ...(desk ? {desktop: desk} : {})});
       for (const [i, d] of imgs.entries()) await this.ctx.storage.put(`img:${you.id}:${i}`, d);
-      s.inbox.push({type: 'message', re: you.id, text: text.trim(), quote: quote || null, revive: revive?.cli ? revive : null, images: imgs.length, cross: ['allow', 'deny'].includes(cross) ? cross : null});
+      s.inbox.push({type: 'message', re: you.id, text: text.trim(), quote: quote || null, revive: revive?.cli ? revive : null, images: imgs.length, cross: ['allow', 'deny'].includes(cross) ? cross : null, desktop: desk});
       await this.save(); this.wake();
       return json({ok: true}, 202);
     }
     // cards Kamal has dealt with (read, answered, cleared) leave the "for you" strip
     if (p === '/api/one/seen' && req.method === 'POST') {
-      const {ids} = await body();
+      const {ids, desktop} = await body();
       s.seenIds = [...new Set([...(s.seenIds || []), ...(ids || []).map(Number)])].slice(-1000);
+      // a desktop chat counts as read up to the activity Kamal saw
+      if (desktop && typeof desktop === 'object') s.dseen = Object.fromEntries(Object.entries({...(s.dseen || {}), ...desktop}).filter(([, v]) => Number(v)).slice(-300));
       await this.save(); return json({ok: true});
     }
     if (p === '/api/one/settings' && req.method === 'POST') {
@@ -87,7 +108,8 @@ export class Box extends DurableObject {
       const threads = Object.values(s.threads).map(t => ({...t, log: undefined}));
       const imgs = [];
       for (let i = 0; i < (job.images || 0); i++) { const d = await this.ctx.storage.get(`img:${job.re}:${i}`); if (d) imgs.push(d) }
-      return json({...job, imgs, settings: s.settings, threads, recent: s.stream.slice(-12)});
+      const desk = ((await this.ctx.storage.get('desk')) || []).map(c => ({...c, last: undefined}));
+      return json({...job, imgs, settings: s.settings, threads, desk, recent: s.stream.slice(-12)});
     }
     if (p === '/api/relay/usage' && req.method === 'POST') {
       const {thread, tokens, cost} = await body();

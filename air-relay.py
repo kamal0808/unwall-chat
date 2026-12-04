@@ -6,7 +6,7 @@ Holds one request open to the Unwall box on Cloudflare (answered when there is a
 thread, using the Claude Code engine already installed here, in Kamal's real folders and tools.
 Idle cost is one sleeping HTTP request; Claude runs get low CPU priority.
 """
-import base64, glob, json, os, re, signal, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, glob, hashlib, importlib.util, json, os, re, signal, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
 
 HOME = os.path.expanduser("~")
 IMG_DIR = os.path.join(HOME, ".cache/unwall-images")
@@ -142,6 +142,97 @@ def desktop_sessions():
     return out
 
 
+JUMPER = os.path.join(HOME, ".claude/hooks/next-chat.py")  # Claude Jumper already reads the desktop app's chats; reuse it
+TAILS = {}  # transcript path -> (mtime, last reply)
+
+
+def jumper_mod():
+    spec = importlib.util.spec_from_file_location("next_chat", JUMPER)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def last_reply(sid):
+    """A desktop chat's last answer: Claude's text after the last prompt, from the end of its transcript."""
+    files = glob.glob(os.path.join(HOME, ".claude/projects", "*", f"{sid}.jsonl")) if sid else []
+    if not files:
+        return ""
+    f = max(files, key=os.path.getmtime)
+    mt = os.path.getmtime(f)
+    if TAILS.get(f, (0,))[0] == mt:
+        return TAILS[f][1]
+    with open(f, "rb") as h:
+        size = h.seek(0, 2)
+        h.seek(max(0, size - 400_000))
+        lines = h.read().decode("utf-8", "ignore").splitlines()
+    out = []
+    for line in reversed(lines):
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        c = (r.get("message") or {}).get("content")
+        if r.get("isSidechain"):
+            continue
+        if r.get("type") == "user" and (isinstance(c, str) or any(isinstance(b, dict) and b.get("type") == "text" for b in c or [])):
+            break  # the prompt that started this answer
+        if r.get("type") == "assistant" and isinstance(c, list):
+            t = "\n".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text").strip()
+            if t:
+                out.append(t)
+    TAILS[f] = (mt, "\n\n".join(reversed(out))[-4000:])
+    return TAILS[f][1]
+
+
+def desktop_chats():
+    """Kamal's open desktop chats of the last week, as the canvas draws them: linked by session id, never copied."""
+    m, now = jumper_mod(), time.time() * 1000
+    order, cfg = m.jumper()
+    out = []
+    for d in m.load():
+        if d.get("isArchived") or d.get("scheduledTaskId") or now - (d.get("lastActivityAt") or 0) > 7 * 864e5:
+            continue
+        s = d.get("postTurnSummary") or {}
+        st = "working" if m.running(d) else "new" if m.waiting(d) else "asked" if s.get("status_category") == "blocked" else "quiet"
+        out.append({"id": d["sessionId"], "title": d.get("title") or "Untitled", "folder": d.get("originCwd") or "",
+                    "project": m.project(d, cfg, order) or "", "parent": (d.get("spawnedFrom") or {}).get("sessionId"),
+                    "state": st, "summary": s.get("status_detail") or "", "needs": s.get("needs_action") or "",
+                    "active": d.get("lastActivityAt") or 0, "last": last_reply(d.get("cliSessionId"))})
+    return sorted(out, key=lambda c: -c["active"])
+
+
+def publish_desktop():
+    sent = None
+    while not HALT.is_set():
+        try:
+            chats = desktop_chats()
+            h = hashlib.md5(json.dumps(chats, sort_keys=True).encode()).hexdigest()
+            if h != sent:
+                call("/api/relay/desktop", {"chats": chats}, timeout=30)
+                sent = h
+        except Exception as e:
+            print("desktop chats:", str(e)[:200], flush=True)
+        HALT.wait(20)
+
+
+def deliver(job, chat):
+    """Kamal's words go into one of his desktop chats as a message from another session, the way Claude Jumper hands them on."""
+    text = f"{job['text']}\n\n(Said by Kamal in Unwall's canvas and handed to you. Answer here in this chat; send nothing back.)"
+    prompt = (f'Use ListAgents (load it with ToolSearch first if it is deferred) to find the peer session named exactly "{chat["title"]}". '
+              "Then call SendMessage once: to = that name (add its [ref] only if two rows share the name), message = exactly the text "
+              f"between <<< and >>>.\n<<<\n{text}\n>>>\nThen reply with one word: SENT, or NOT_RUNNING if no such session is listed "
+              "or it cannot receive messages.")
+    try:
+        out, _ = claude(prompt, os.path.join(DEV, "topc"), "haiku", tools="ListAgents,SendMessage,ToolSearch")
+    except Exception as e:
+        out = f"failed: {e}"
+    if "SENT" in out and "NOT_RUNNING" not in out:
+        return event(kind="ack", desktop=chat["id"], title=chat["title"], re=job["re"])
+    event(kind="claude", re=job["re"], text=f'"{chat["title"]}" isn\'t running in the Claude app, so it couldn\'t take this. '
+          f"Open it from its card (Open in Claude) and say it there.\n\nWhat you said: {job['text']}")
+
+
 def last_words(s):
     """How a past desktop session ended: its last 4 turns, read from its transcript here."""
     files = glob.glob(os.path.join(HOME, ".claude/projects", "*", f"{s['cli']}.jsonl")) if s.get("cli") else []
@@ -194,6 +285,8 @@ def route(job):
     if pinned and job["text"].lstrip().startswith(">"):
         return {"go": "thread", "id": pinned["id"]}
     line = lambda t: f'- id {t["id"]}: "{t["name"]}" in ~/dev/{t["folder"]}, {"closed" if t.get("closed") else t.get("state")}: {(t.get("ask") or t.get("receipt") or t.get("last") or "")[:160]}'
+    desk = [c for c in job.get("desk") or [] if c["id"] != job.get("desktop")][:40]
+    dline = lambda c: f'- desktop chat {c["id"]}: "{c["title"]}" ({c["project"] or os.path.basename(c["folder"])}), {c["state"]}: {(c.get("summary") or "")[:140]}'
     folders = ", ".join(sorted(d for d in os.listdir(DEV) if os.path.isdir(os.path.join(DEV, d)) and not d.startswith((".", "_"))))
     prompt = ("You route Kamal's messages. Send a message to a thread only when it is about that thread's own subject; use the recent "
               "conversation to tell what \"it\" or \"that\" means. Questions about the overall picture (what is running, how many sessions "
@@ -202,12 +295,15 @@ def route(job):
               "spoke. When unsure, start a new thread.\n\n" +
               (f'Kamal had Reply open on thread {pinned["id"]} ("{pinned["name"]}"): prefer it only if the message is about that thread\'s subject. A short reaction ("ok", "it works", "do you see this?") is about that thread unless its words or attachments clearly show another subject.\n\n' if pinned else "") +
               f"Recent conversation:\n{recent(job)}\n\nThreads:\n" + ("\n".join(map(line, job["threads"][-15:])) or "(none)") +
+              "\n\nKamal's open chats in the Claude desktop app (sending there puts the message into that chat itself):\n" +
+              ("\n".join(map(dline, desk)) or "(none)") +
               f"\n\nProject folders in ~/dev: {folders}\nThis box itself (its page, design, bubble, behaviour) is the folder unwall-chat.\n"
               "If the message has attached files or images, read them before deciding: they show what it is about. A question or complaint "
               "about this box's own screen (its buttons, cards, panels, lists, routing), even when the cards on it belong to other "
               "threads, is about the box, not about those threads: send it to a thread in unwall-chat or start one there.\n\n"
               f"Kamal's new message:\n\"\"\"{job['text']}\"\"\"\n\n"
               'Reply with JSON only, one of:\n{"go":"thread","id":"<thread id>"} when it continues a thread\'s work (a closed one gets reopened)\n'
+              '{"go":"desktop","id":"<local_... id>"} when it continues the subject of one of his desktop chats (prefer this over a thread when both fit)\n'
               '{"go":"new","name":"<2-4 word topic>","folder":"<one folder from the list, or topc if none fits>"} for work on a new topic\n'
               '{"go":"answer"} for a question about the overall picture or about what was decided or where something stands, which needs no work in a project')
     try:
@@ -218,7 +314,7 @@ def route(job):
         r = {}
     if r.get("go") == "thread" and any(t["id"] == r.get("id") for t in job["threads"]):
         return r
-    if r.get("go") == "answer":
+    if r.get("go") == "answer" or (r.get("go") == "desktop" and any(c["id"] == r.get("id") for c in desk)):
         return r
     return {"go": "new", "name": r.get("name") or " ".join(job["text"].split()[:4]), "folder": r.get("folder") or "topc"}
 
@@ -410,7 +506,12 @@ def handle(job):
             save_thread(t, history(p["cli"]))
             event(kind="ack", thread=t["id"], fresh=True, re=job["re"])
             return run_thread(job, t, "Kamal reopened this conversation from Unwall. In at most 3 lines: where it was left, and what is next.")
+        chat = next((c for c in job.get("desk") or [] if c["id"] == job.get("desktop")), None)
+        if chat:  # a reply typed or said on a desktop chat's own card
+            return deliver(job, chat)
         r = route(job)
+        if r["go"] == "desktop":
+            return deliver(job, next(c for c in job["desk"] if c["id"] == r["id"]))
         if r["go"] == "answer":
             return answer(job)
         t = next((dict(x) for x in job["threads"] if x["id"] == r.get("id")), None)
@@ -439,6 +540,7 @@ def main():
     # an update or restart (SIGTERM from launchd) waits until no thread is running and keeps taking messages until then:
     # a thread can run for an hour, and the box must not go deaf for that long
     signal.signal(signal.SIGTERM, lambda *_: HALT.set())
+    threading.Thread(target=publish_desktop, daemon=True).start()
     workers = []
     while not HALT.is_set() or any(w.is_alive() for w in workers):
         try:

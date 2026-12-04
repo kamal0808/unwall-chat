@@ -126,7 +126,8 @@ aside .body { padding: 16px; overflow-y: auto; overflow-x: hidden; flex: 1; disp
 .tools { font-size: 12px; color: var(--muted); margin: 0 0 4px; }
 .hint { font-size: 12px; color: var(--muted); padding: 10px 16px; border-top: 1px solid var(--line); margin: 0; }
 
-#settings { position: fixed; inset: 0; background: var(--bg); display: none; z-index: 20; overflow-y: auto; }
+#settings { position: fixed; inset: 0; background: var(--bg); display: none; z-index: 20; }
+#settings iframe { width: 100%; height: 100%; border: 0; }
 #settings.open { display: block; }
 #settings .wrap { max-width: 560px; margin: 0 auto; padding: 20px 16px; }
 #settings h2 { font: 500 22px/1.2 Georgia, serif; margin: 0; flex: 1; }
@@ -228,31 +229,7 @@ select { font: inherit; color: var(--ink); background: var(--bg); border: 1px so
   <p class="hint">Reply sends your next message in the main box to this thread. Select text and press Quote to reply to just that part.</p>
 </aside>
 
-<section id="settings" aria-label="Settings">
-  <div class="wrap">
-    <div class="top"><h2>Settings</h2><button class="icon" id="sClose" aria-label="Close settings">✕</button></div>
-    <div class="setting">
-      <label for="mMain">Main thread</label>
-      <p>The one box you talk to. It answers quick questions itself and sends the rest to the right thread, so it should be fast.</p>
-      <select id="mMain"><option value="Haiku">Haiku: fastest</option><option value="Sonnet">Sonnet: fast and sharper</option><option value="Opus">Opus: slowest, best judgement</option></select>
-    </div>
-    <div class="setting">
-      <label for="mBg">Background threads</label>
-      <p>The threads that do the actual work: code, research, drafts.</p>
-      <select id="mBg"><option>Haiku</option><option>Sonnet</option><option>Opus</option></select>
-    </div>
-    <div class="setting">
-      <label for="goals">Your goals</label>
-      <p>Every thread reads these and decides by them when you aren't there to ask.</p>
-      <textarea id="goals" class="goals"></textarea>
-    </div>
-    <div class="setting">
-      <label>Already said yes, always</label>
-      <p>When you answer a thread's question with "yes, always", it lands here and no thread asks again. Remove one to be asked again.</p>
-      <div id="perms"></div>
-    </div>
-  </div>
-</section>
+<section id="settings" aria-label="Settings"></section>
 <button class="btn primary" id="quoteBtn">Quote</button>
 
 
@@ -273,7 +250,7 @@ window.fetch = (u, o = {}) => rawFetch(u, {...o, headers: {...(o.headers || {}),
 });
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const md = t => DOMPurify.sanitize(marked.parse(t || ''));
-let threads = {}, last = 0, openK = null, quote = null, perms = [], booted = false;
+let threads = {}, last = 0, openK = null, quote = null, booted = false;
 const said = {}; // id -> your message, so a late answer can say what it answers
 
 const name = id => threads[id]?.name || 'thread';
@@ -418,11 +395,6 @@ async function poll() {
     // first visit after this change: what's already in the stream counts as read, open questions stay
     if (!booted) { booted = true; if (!(r.seen || []).length) setTimeout(() => markSeen(cards().filter(x => x.kind !== 'ask').map(x => x.id)), 0) }
     threads = r.threads;
-    if (document.activeElement !== $('mMain')) $('mMain').value = r.settings.main;
-    if (document.activeElement !== $('mBg')) $('mBg').value = r.settings.threads;
-    if (document.activeElement !== $('goals')) $('goals').value = r.settings.goals || '';
-    perms = r.settings.permissions || [];
-    $('perms').innerHTML = perms.map((p, i) => `<div class="perm"><span>${esc(p)}</span><button class="link" data-unperm="${i}">Remove</button></div>`).join('') || '<p>Nothing yet.</p>';
     $('chips').dataset.air = r.airOnline ? '' : 'Your Mac is offline: messages wait until it wakes.';
     $('airNote').textContent = $('chips').dataset.air;
     if (r.usage) $('usage').textContent = `${fmtTok(r.usage.tokens)} tokens today`;
@@ -475,7 +447,6 @@ $('input').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventD
 document.body.addEventListener('click', async e => {
   const sn = e.target.closest('[data-seen]'); if (sn) markSeen([+sn.dataset.seen]);
   if (e.target.id === 'clearAll') return markSeen(cards().map(x => x.id));
-  const up = e.target.closest('[data-unperm]'); if (up) { perms.splice(+up.dataset.unperm, 1); return fetch('/api/one/settings', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({permissions: perms})}).then(poll) }
   const hub = open => { $('needs').classList.toggle('open', open); $('hubBack').classList.toggle('open', open); $('bubble').setAttribute('aria-expanded', open) };
   if (e.target.closest('#bubble')) return hub(!$('needs').classList.contains('open'));
   if (e.target.id === 'hubClose' || e.target.id === 'hubBack') return hub(false);
@@ -523,12 +494,10 @@ document.addEventListener('mouseup', () => setTimeout(() => {
   const r = sel.getRangeAt(0).getBoundingClientRect();
   b.style.display = 'block'; b.style.top = Math.max(8, r.top - 46) + 'px'; b.style.left = Math.min(innerWidth - 90, r.left) + 'px';
 }, 0));
-const saveSettings = () => fetch('/api/one/settings', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({main: $('mMain').value, threads: $('mBg').value})});
-$('mMain').onchange = saveSettings; $('mBg').onchange = saveSettings;
-$('goals').onchange = () => fetch('/api/one/settings', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({goals: $('goals').value})});
 $('pClose').onclick = () => { $('panel').classList.remove('open'); openK = null };
-$('gear').onclick = () => { $('settings').classList.add('open'); $('sClose').focus() };
-$('sClose').onclick = () => $('settings').classList.remove('open');
+// the same settings page the canvas opens
+$('gear').onclick = () => { $('settings').innerHTML = '<iframe src="/settings.html" title="Settings"></iframe>'; $('settings').classList.add('open') };
+addEventListener('message', e => { if (e.origin === location.origin && e.data === 'unwall-close-settings') $('settings').classList.remove('open') });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('panel').classList.remove('open'); openK = null; $('settings').classList.remove('open'); $('needs').classList.remove('open'); $('hubBack').classList.remove('open') } });
 poll().finally(() => {
   setTimeout(() => document.body.classList.add('ready'), 400);
