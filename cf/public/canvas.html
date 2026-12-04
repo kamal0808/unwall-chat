@@ -43,7 +43,7 @@ button { font: inherit; color: inherit; }
 .card.sub { width: 168px; }
 .card:hover { border-color: var(--muted); border-left-color: var(--c); }
 .card b { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1.3; }
-.card b span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card b span:nth-child(2):not(.app), .card b .app + span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .app { flex: none; font: 600 10px ui-monospace, monospace; color: var(--muted); }
 .card p { margin: 3px 0 0; color: var(--muted); font-size: 12px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
@@ -53,9 +53,20 @@ button { font: inherit; color: inherit; }
 .st-working .dot, .st-queued .dot { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
 .card.read { opacity: .75; }
 .card.read .dot { background: var(--muted); }
-.card.waiting { border-color: var(--warn); border-left-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 28%, transparent); animation: nudge 2.4s ease-in-out infinite; }
+.card.pri-0 { border-color: var(--warn); border-left-color: var(--c); box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn) 45%, transparent), 0 8px 24px #0000002a; transform: translate(-50%, -50%) scale(1.08); z-index: 3; animation: nudge0 1.8s ease-in-out infinite; }
+.card.pri-1 { border-color: var(--accent); border-left-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); z-index: 2; }
+.card.pri-2 { border-color: var(--ok); border-left-color: var(--c); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 25%, transparent); z-index: 1; }
+.card .tag { flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 0 5px; border-radius: 6px; color: #fff; }
+.pri-0 .tag { background: var(--warn); } .pri-1 .tag { background: var(--accent); } .pri-2 .tag { background: var(--ok); }
+@keyframes nudge0 { 50% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--warn) 16%, transparent), 0 8px 24px #0000002a } }
+.legend { position: fixed; left: 12px; bottom: 14px; z-index: 5; display: flex; gap: 12px; font-size: 12px; color: var(--muted); }
+.legend span::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; background: var(--k); }
+#ask { position: fixed; z-index: 6; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 34px #0000002e; padding: 10px; }
+#ask[hidden] { display: none; }
+#ask .hint, .reply-hint { color: var(--muted); font-size: 12px; margin: 6px 4px 0; }
+.mic { min-width: 42px; min-height: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; display: grid; place-items: center; color: var(--muted); }
+.mic.on { background: var(--accent); border-color: var(--accent); color: #fff; animation: pulse 1.2s ease-in-out infinite; }
 .card.hit { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); }
-@keyframes nudge { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--warn) 12%, transparent) } }
 @keyframes pulse { 50% { opacity: .3 } }
 
 /* the mascot sits where the middle of the canvas is, kept on screen */
@@ -84,7 +95,6 @@ body.focused #me { left: 50% !important; top: calc(100% - 78px) !important; widt
 #says:empty { opacity: 0; pointer-events: none; }
 #says .hint { color: var(--muted); font-size: 12px; }
 body.focused #says { left: 50% !important; top: auto !important; bottom: 132px; }
-#typed { display: block; margin-top: 6px; width: min(420px, 80vw); padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); font: inherit; }
 
 /* the card that jumps out */
 #focus { position: fixed; left: 50%; top: 4vh; z-index: 6; width: min(720px, calc(100vw - 24px)); max-height: calc(100vh - 4vh - 150px); transform: translateX(-50%); display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-top: 6px solid var(--c, var(--accent)); border-radius: 18px; box-shadow: 0 24px 70px #0000003a; }
@@ -111,7 +121,7 @@ body.focused #says { left: 50% !important; top: auto !important; bottom: 132px; 
 #settings.open { display: block; }
 #settings iframe { width: 100%; height: 100%; border: 0; }
 .zoom { position: fixed; right: 12px; bottom: 12px; z-index: 5; display: flex; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 2px; }
-.mockbar { position: fixed; bottom: 14px; left: 12px; z-index: 7; font-size: 12px; color: var(--muted); }
+.mockbar { position: fixed; bottom: 36px; left: 12px; z-index: 7; font-size: 12px; color: var(--muted); }
 @media (max-width: 600px) { #me { width: 84px; height: 84px; margin: -42px 0 0 -42px; } #says { font-size: 13px; } .top h1 { font-size: 16px; } .top .stats { font-size: 12px; } }
 </style>
 </head>
@@ -136,13 +146,18 @@ body.focused #says { left: 50% !important; top: auto !important; bottom: 132px; 
   </svg>
 </button>
 <div id="says" role="status" aria-live="polite"></div>
+<form id="ask" hidden aria-label="Talk to Unwall">
+  <div class="reply"><textarea id="aText" rows="1" placeholder="Say it or type it" aria-label="Your message"></textarea><button type="button" class="mic" data-for="aText" aria-label="Record with this page" title="Record with this page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="btn primary">Send</button></div>
+  <p class="hint">Tap right ⌘ to dictate with Phusphus · Enter sends · Esc closes</p>
+</form>
+<div class="legend" aria-label="What the highlights mean"><span style="--k:var(--warn)">asks you</span><span style="--k:var(--accent)">new reply</span><span style="--k:var(--ok)">unread</span></div>
 <div class="zoom"><button class="icon" id="zOut" aria-label="Zoom out">−</button><button class="icon" id="zFit" aria-label="Fit everything" title="Fit everything">⤢</button><button class="icon" id="zIn" aria-label="Zoom in">+</button></div>
 
 <section id="focus" hidden aria-live="polite">
   <header><span class="dot" id="fDot"></span><h2 id="fTitle"></h2><small id="fMeta"></small><button class="x" id="fClose" aria-label="Close">×</button></header>
   <div class="body" id="fBody"></div>
   <footer>
-    <form class="reply" id="fReply"><textarea id="fText" rows="1" placeholder="Reply here, or click the mascot and say it" aria-label="Your reply"></textarea><button class="btn primary">Send</button></form>
+    <form class="reply" id="fReply"><textarea id="fText" rows="1" placeholder="Reply here (tap right ⌘ for Phusphus)" aria-label="Your reply"></textarea><button type="button" class="mic" data-for="fText" aria-label="Record with this page" title="Record with this page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="btn primary">Send</button></form>
     <div class="acts" id="fActs"></div>
   </footer>
 </section>
@@ -175,8 +190,8 @@ const colour = p => `hsl(${hue(p)} 58% var(--l))`;
 
 let threads = {}, all = [], last = 0, booted = false, airOnline = true;
 let desk = [], deskAt = 0, dseen = {};
-const seen = new Set(), skipped = new Set();
-let focus = null, paused = 0, lastClose = 0;
+const seen = new Set();
+let focus = null;
 let pending = null;            // the message on its way: {text, id}
 let routes = [];               // {key, at}: arrows showing where messages went
 const pos = {};                // node key / hub key -> {x, y}
@@ -193,10 +208,10 @@ function cards() {  // same rules as the chat view's "For you"
 const deskItems = () => desk.filter(c => ['new', 'asked'].includes(c.state) && !(dseen[c.id] >= c.active))
   .map(c => ({kind: 'desk', desk: c.id, at: c.active, asked: c.state === 'asked', key: 'd:' + c.id}));
 const keyOf = x => x.key || (x.thread ? 't:' + x.thread : null);
-// Claude Jumper's order: fresh replies first (2h), then questions, then the rest; newest first inside each
+// highlight levels: asks you (blocked on you), then fresh replies (2h), then the rest unread
+const rank = x => ['ask', 'cross'].includes(x.kind) || x.asked ? 0 : Date.now() - x.at < 72e5 ? 1 : 2;
 function queue() {
-  const rank = x => Date.now() - x.at < 72e5 ? 0 : ['ask', 'cross'].includes(x.kind) || x.asked ? 1 : 2;
-  return [...cards(), ...deskItems()].filter(x => !skipped.has(x.id || x.key + x.at)).sort((a, b) => rank(a) - rank(b) || b.at - a.at);
+  return [...cards(), ...deskItems()].sort((a, b) => rank(a) - rank(b) || b.at - a.at);
 }
 function markSeen(it) {
   if (!it) return;
@@ -259,6 +274,7 @@ function apply() {
   const mx = Math.min(innerWidth - 64, Math.max(64, innerWidth / 2 + view.x)), my = Math.min(innerHeight - 90, Math.max(110, innerHeight / 2 + view.y));
   $('me').style.left = mx + 'px'; $('me').style.top = my + 'px';
   $('says').style.left = mx + 'px'; $('says').style.top = my + 70 + 'px';
+  $('ask').style.left = Math.min(innerWidth - 12 - $('ask').offsetWidth / 2, Math.max(12 + $('ask').offsetWidth / 2, mx)) + 'px'; $('ask').style.top = Math.min(innerHeight - 140, my + 66) + 'px';
 }
 function zoomAt(px, py, k) {
   const s = Math.min(3, Math.max(.12, view.s * k)), cx = px - innerWidth / 2, cy = py - innerHeight / 2;
@@ -267,7 +283,15 @@ function zoomAt(px, py, k) {
 }
 let liveT;
 const live = () => { $('world').classList.add('live'); clearTimeout(liveT); liveT = setTimeout(() => $('world').classList.remove('live'), 150) };
-$('world').addEventListener('wheel', e => { e.preventDefault(); live(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0012))) }, {passive: false});
+// on the whole window (cards and wires included), not only the bare background; scrolling inside a box still scrolls it
+addEventListener('wheel', e => {
+  if (focus || $('settings').classList.contains('open') || e.target.closest('#ask, #focus')) return;
+  e.preventDefault(); live();
+  zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.ctrlKey ? .01 : .0025)));
+}, {passive: false});
+let gScale = 1;  // Safari's trackpad pinch
+addEventListener('gesturestart', e => { e.preventDefault(); gScale = 1 });
+addEventListener('gesturechange', e => { if (focus) return; e.preventDefault(); live(); zoomAt(e.clientX || innerWidth / 2, e.clientY || innerHeight / 2, e.scale / gScale); gScale = e.scale });
 const ptrs = new Map();
 let pinch = 0, moved = 0;
 $('world').addEventListener('pointerdown', e => { if (e.target.closest('.card')) return; ptrs.set(e.pointerId, [e.clientX, e.clientY]); $('world').setPointerCapture(e.pointerId); $('world').classList.add('drag', 'live'); moved = 0 });
@@ -292,7 +316,8 @@ $('zFit').onclick = () => { fit(); apply() };
 const els = {};
 let baseKey = '';
 function draw() {
-  const placed = layout(), q = queue(), waiting = new Set(q.map(keyOf)), live = new Set();
+  const placed = layout(), q = queue(), live = new Set(), pri = {};
+  for (const x of q) pri[keyOf(x)] = Math.min(pri[keyOf(x)] ?? 9, rank(x));
   const unread = new Set([...cards().map(keyOf), ...deskItems().map(x => x.key)]);
   let ex = 300, ey = 240;
   for (const p of placed) {
@@ -311,8 +336,8 @@ function draw() {
     const n = p.n, c = colour(n ? n.project : p.hub);
     el.style.setProperty('--c', c);
     if (n) {
-      el.className = `card st-${n.state}${p.depth ? ' sub' : ''}${waiting.has(id) ? ' waiting' : ''}${!unread.has(id) && !['working', 'queued', 'needs', 'asked'].includes(n.state) ? ' read' : ''}${routes.some(r => r.key === id) ? ' hit' : ''}`;
-      const html = `<b><span class="dot"></span>${n.desk ? '<span class="app" title="Chat in the Claude app">&lt;/&gt;</span>' : ''}<span>${esc(n.title)}</span></b><p>${esc(String(n.line).slice(0, 160))}</p>`;
+      el.className = `card st-${n.state}${p.depth ? ' sub' : ''}${id in pri ? ' pri-' + pri[id] : ''}${!unread.has(id) && !['working', 'queued', 'needs', 'asked'].includes(n.state) ? ' read' : ''}${routes.some(r => r.key === id) ? ' hit' : ''}`;
+      const html = `<b><span class="dot"></span>${n.desk ? '<span class="app" title="Chat in the Claude app">&lt;/&gt;</span>' : ''}<span>${esc(n.title)}</span>${id in pri ? `<span class="tag">${['asks', 'new', 'unread'][pri[id]]}</span>` : ''}</b><p>${esc(String(n.line).slice(0, 160))}</p>`;
       if (el.innerHTML !== html) el.innerHTML = html;
     } else { el.className = 'hub'; el.textContent = p.hub }
   }
@@ -355,42 +380,35 @@ function say(html, ms) {
   if (ms) sayTimer = setTimeout(() => { $('says').innerHTML = '' }, ms);
 }
 const mood = m => { $('me').classList.toggle('listening', m === 'listening'); $('me').classList.toggle('thinking', m === 'thinking') };
-const idleHint = () => !focus && mode === 'idle' && !pending && !$('says').innerHTML && say('<span class="hint">Click me and talk</span>');
+const idleHint = () => !focus && mode === 'idle' && !pending && !$('says').innerHTML && say('<span class="hint">Click me to talk</span>');
 
-let mode = 'idle', rec, chunks = [], started = 0, tick, sendTimer, audio;
-async function listen() {
-  clearTimeout(sendTimer);
+let mode = 'idle', rec, chunks = [], started = 0, into = null, audio;
+// the mic fills the box; Kamal reads it and presses Send
+async function listen(box) {
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}) } catch { return typeInstead('I can’t use the microphone here (allow it for this page). Type it instead:') }
-  chunks = []; started = Date.now();
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}) } catch { return say('I can’t use the microphone here: allow it for this page, or tap right ⌘ for Phusphus.', 6000) }
+  chunks = []; started = Date.now(); into = box;
   rec = new MediaRecorder(stream);
   rec.ondataavailable = e => e.data.size && chunks.push(e.data);
-  rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); meter(); if (mode === 'stopping') hear(new Blob(chunks, {type: rec.mimeType})); else { mode = 'idle'; mood() } };
+  rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); meter(); micOn(false); if (mode === 'stopping') hear(new Blob(chunks, {type: rec.mimeType})); else { mode = 'idle'; mood() } };
   rec.start(250);
-  mode = 'listening'; mood('listening'); meter(stream);
-  const to = focus ? ` to <b>${esc(focusName())}</b>` : '';
-  const show = () => say(`<span class="hint">Listening${to} · ${Math.round((Date.now() - started) / 1000)}s · click me to send, Esc to cancel</span>`);
-  show(); clearInterval(tick); tick = setInterval(() => mode === 'listening' ? show() : clearInterval(tick), 1000);
+  mode = 'listening'; mood('listening'); meter(stream); micOn(true);
+  box.placeholder = 'Listening… click the mic again when done';
 }
-function stopListening(send) { mode = send ? 'stopping' : 'cancel'; clearInterval(tick); mood(send ? 'thinking' : ''); try { rec.stop() } catch { mode = 'idle' } }
+const micOn = on => document.querySelectorAll(`.mic[data-for="${into?.id}"]`).forEach(b => b.classList.toggle('on', on));
+function stopListening(keep) { mode = keep ? 'stopping' : 'cancel'; mood(keep ? 'thinking' : ''); try { rec.stop() } catch { mode = 'idle' } }
 async function hear(blob) {
-  if (Date.now() - started < 700 || !blob.size) { mode = 'idle'; mood(); return say('That was too short. Click me, talk, then click again.', 4000) }
-  mode = 'hearing'; say('<span class="hint">Writing down what you said…</span>');
+  const box = into;
+  box.placeholder = 'Writing down what you said…';
+  if (Date.now() - started < 700 || !blob.size) { mode = 'idle'; mood(); box.placeholder = 'Too short: try again'; return }
   // titles help it spell our own words (Billmobi, GoStock, Unwall)
   const hint = [...new Set(nodes().map(n => n.title))].join(', ').slice(0, 500);
   const r = await fetch('/api/one/hear?hint=' + encodeURIComponent(hint), {method: 'POST', headers: {'content-type': blob.type || 'audio/webm'}, body: blob}).then(r => r.json()).catch(() => ({}));
-  mode = 'idle';
+  mode = 'idle'; mood();
   const text = (r.text || '').trim();
-  if (!text) { mood(); return say(r.error ? `I couldn’t write that down (${esc(r.error)}).` : 'I didn’t catch any words. Click me and try again.', 5000) }
-  // a beat to cancel a bad transcription before it goes
-  say(`${esc(text)}<br><span class="hint">sending… Esc to cancel</span>`);
-  sendTimer = setTimeout(() => { sendTimer = null; send(text) }, 1500);
-}
-function typeInstead(why) {
-  mode = 'typing'; mood();
-  say(`<span class="hint">${why}</span><input id="typed" aria-label="Your message" autocomplete="off">`);
-  $('typed').focus();
-  $('typed').onkeydown = e => { if (e.key === 'Enter' && e.target.value.trim()) { mode = 'idle'; send(e.target.value.trim()) } };
+  box.placeholder = text ? 'Say it or type it' : 'I didn’t catch any words: try again';
+  if (text) { box.value = (box.value.trim() + ' ' + text).trim(); box.dispatchEvent(new Event('input')) }
+  box.focus();
 }
 function meter(stream) {
   if (audio) { audio.ctx.close(); audio = null; $('me').style.setProperty('--lvl', 0) }
@@ -412,6 +430,7 @@ async function send(text) {
     if (it.kind === 'ask' && it.text) body.text = `> ${it.text.replace(/\n/g, '\n> ')}\n\n${text}`;
   }
   pending = {text: body.text.trim(), after: last, at: Date.now()};
+  closeAsk();
   mood('thinking');
   say(it && it.kind !== 'claude' ? `${esc(text)}<br><span class="hint">→ ${esc(focusName())}</span>` : `${esc(text)}<br><span class="hint">finding where this goes…</span>`);
   if (focus) { markSeen(it); closeFocus(false) }
@@ -442,14 +461,14 @@ async function jump(item) {
   $('fActs').innerHTML = `<span class="hint">Enter sends · Esc closes</span>` +
     (isDesk ? `<a class="btn" href="claude://claude.ai/epitaxy/${encodeURIComponent(item.desk)}">Open in Claude</a>` : '') +
     (item.kind === 'cross' ? `<button class="btn" data-cross="allow">Allow once</button><button class="btn" data-cross="deny">No</button>` : '') +
-    (item.id || (isDesk && ['new', 'asked'].includes(c.state)) ? `<button class="btn" data-act="later">Later</button><button class="btn primary" data-act="got">Got it</button>` : '');
+    (item.id || (isDesk && ['new', 'asked'].includes(c.state)) ? `<button class="btn primary" data-act="got">Got it</button>` : '');
   $('fText').value = ''; grow();
   const f = $('focus');
   f.hidden = false;
   // zoom up out of its card on the canvas
   const from = els[keyOf(item)]?.getBoundingClientRect(), to = f.getBoundingClientRect();
   if (from && from.width) f.animate([{transform: `translate(calc(-50% + ${from.left - to.left}px), ${from.top - to.top}px) scale(${from.width / to.width})`, opacity: .4, transformOrigin: 'top left'}, {transform: 'translateX(-50%)', opacity: 1, transformOrigin: 'top left'}], {duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)'});
-  if ($('says').textContent === 'Click me and talk') say('');
+  if ($('says').textContent === 'Click me to talk') say('');
   if (isDesk) {
     const r = await (await fetch('/api/one/desktop/' + encodeURIComponent(item.desk))).json().catch(() => ({}));
     if (focus?.item !== item) return;
@@ -469,9 +488,8 @@ async function jump(item) {
 function closeFocus(pause) {
   if (!focus) return;
   const f = $('focus'), toEl = els[keyOf(focus.item)]?.getBoundingClientRect(), now = f.getBoundingClientRect();
-  focus = null; lastClose = Date.now();
+  focus = null;
   if (mode === 'idle' && !pending) say('');
-  if (pause) paused = Date.now();
   document.body.classList.remove('focused');
   $('world').classList.remove('blur');
   const done = () => { if (!focus) f.hidden = true };
@@ -479,38 +497,35 @@ function closeFocus(pause) {
   else done();
   draw();
 }
-// the next one that needs him jumps out on its own; after Esc, only something newer does
-function autoJump() {
-  if (focus || mode !== 'idle' || sendTimer || Date.now() - lastClose < 1600 || document.activeElement?.id === 'typed') return;
-  const next = queue().find(x => !paused || x.at > paused);
-  if (next) jump(next); else idleHint();
-}
-
 const grow = () => { const t = $('fText'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px' };
 $('fText').addEventListener('input', grow);
 $('fText').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('fReply').requestSubmit() } });
 $('fReply').onsubmit = e => { e.preventDefault(); const t = $('fText').value.trim(); if (t) send(t) };
-$('me').onclick = () => {
-  if (mode === 'listening') return stopListening(true);
-  if (mode === 'typing') { mode = 'idle'; return say('') }
-  if (mode === 'idle') listen();
-};
+function openAsk() { if (focus) return $('fText').focus(); say(''); $('ask').hidden = false; apply(); $('aText').focus() }
+function closeAsk() { if (mode === 'listening' && into?.id === 'aText') stopListening(false); $('ask').hidden = true }
+$('me').onclick = () => $('ask').hidden ? openAsk() : (mode === 'listening' ? stopListening(true) : closeAsk());
+document.addEventListener('click', e => {
+  const m = e.target.closest('.mic');
+  if (!m || mode === 'hearing') return;
+  mode === 'listening' ? stopListening(true) : listen($(m.dataset.for));
+});
+$('aText').addEventListener('input', e => { const t = e.target; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px' });
+$('aText').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('ask').requestSubmit() } });
+$('ask').onsubmit = e => { e.preventDefault(); const t = $('aText').value.trim(); if (t) { $('aText').value = ''; send(t) } };
 $('fClose').onclick = () => closeFocus(true);
 $('fActs').onclick = e => {
   if (!focus) return;
   const it = focus.item, a = e.target.dataset.act, c = e.target.dataset.cross;
   if (a === 'got') { markSeen(it); closeFocus(false) }
-  if (a === 'later') { skipped.add(it.id || it.key + it.at); closeFocus(false) }
   if (c) { post('/api/one', {text: c === 'allow' ? 'Allow once' : 'No', quote: it.thread, cross: c}); markSeen(it); closeFocus(false); setTimeout(poll, 200) }
 };
 $('gear').onclick = () => { $('settings').innerHTML = '<iframe src="/settings.html" title="Settings"></iframe>'; $('settings').classList.add('open') };
 addEventListener('message', e => { if (e.origin === location.origin && e.data === 'unwall-close-settings') $('settings').classList.remove('open') });
 document.addEventListener('keydown', e => {
-  if (e.target.id === 'typed') { if (e.key === 'Escape') { mode = 'idle'; say('') } return }
   if (e.key === 'Escape') {
     if ($('settings').classList.contains('open')) return $('settings').classList.remove('open');
-    if (mode === 'listening') { stopListening(false); return say('Cancelled.', 2000) }
-    if (sendTimer) { clearTimeout(sendTimer); sendTimer = null; mood(); return say('Cancelled. Nothing was sent.', 2500) }
+    if (mode === 'listening') return stopListening(false);
+    if (!$('ask').hidden) return closeAsk();
     if (e.target.id === 'fText' && e.target.value) return;
     closeFocus(true);
   }
@@ -546,7 +561,7 @@ async function poll() {
       } else if (Date.now() - pending.at > 60000 && !airOnline) { mood(); say('Your Mac is offline: it goes out when it wakes.', 6000); pending = null }
     }
     draw();
-    autoJump();
+    idleHint();
   } catch {} finally { polling = false }
 }
 setInterval(poll, 1500);
