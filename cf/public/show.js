@@ -2,39 +2,56 @@
 // beside the mascot. Uses canvas.html's globals (deskById, threads, queue, projOf, colour, esc, md, say).
 (() => {
   const css = `
-#show { position: fixed; top: 56px; right: max(12px, env(safe-area-inset-right, 0px)); bottom: 64px; width: min(560px, 46vw); z-index: 6;
-  background: var(--card); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 24px 60px rgb(0 0 0 / .18);
-  display: flex; flex-direction: column; overflow: hidden; transform: translateX(calc(100% + 24px)); transition: transform .45s cubic-bezier(.2,.8,.2,1); }
-#show.open { transform: none; }
-#show header { padding: 16px 18px 12px; border-bottom: 1px solid var(--line); border-top: 5px solid var(--c, var(--accent)); }
-#show header small { color: var(--muted); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
-#show header h2 { margin: 4px 0 0; font: 500 21px/1.25 Georgia, serif; }
-#show .body { overflow-y: auto; padding: 14px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
-#show .stands { font: 500 18px/1.45 Georgia, serif; margin: 0; }
-#show .open-q { display: flex; flex-direction: column; gap: 6px; }
-#show .open-q div { padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 14px; transition: background .3s, outline-color .3s; outline: 2px solid transparent; }
-#show .open-q div.now { outline-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-#show .media { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-#show .media img { width: 100%; height: 120px; object-fit: cover; object-position: top; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; background: var(--bubble); }
-#show .links { display: flex; flex-direction: column; gap: 8px; }
-#show .lk { display: grid; grid-template-columns: 72px 1fr; gap: 10px; align-items: center; text-decoration: none; color: inherit; border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
-#show .lk:hover { border-color: var(--accent); }
-#show .lk .im { width: 72px; height: 48px; border-radius: 8px; background: var(--bubble) center/cover; }
-#show .lk b { display: block; font-size: 14px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the call board: the mascot on the left, what it's talking about right beside it, filling a big screen */
+#show { position: fixed; z-index: 6; left: calc(min(16vw, 260px) + 130px); right: max(3vw, 16px); top: 7vh; bottom: 11vh;
+  background: var(--card); border: 1px solid var(--line); border-radius: 24px; box-shadow: 0 30px 80px rgb(0 0 0 / .22);
+  display: grid; grid-template-rows: auto 1fr; overflow: hidden; opacity: 0; transform: translateX(-30px) scale(.97); pointer-events: none;
+  transition: opacity .35s, transform .45s cubic-bezier(.2,.8,.2,1); }
+#show.open { opacity: 1; transform: none; pointer-events: auto; }
+body.oncall.showing #me { left: min(16vw, 260px) !important; top: 50% !important; width: 170px; height: 170px; margin: -85px 0 0 -85px; }
+body.oncall.showing #world { opacity: .12; filter: blur(3px); pointer-events: none; }
+body.oncall.showing #says { opacity: 0; pointer-events: none; }
+#show header { padding: 22px 28px 18px; border-top: 6px solid var(--c, var(--accent)); border-bottom: 1px solid var(--line); display: grid; gap: 12px; }
+#show .who { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+#show .who small { color: var(--muted); font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }
+#show .who h2 { margin: 0; font: 500 clamp(20px, 1.6vw, 28px)/1.2 Georgia, serif; }
+#show .live { position: relative; font: 400 clamp(18px, 1.5vw, 26px)/1.45 Georgia, serif; min-height: 1.5em; }
+#show .live::before { content: ""; position: absolute; left: -36px; top: 10px; border: 10px solid transparent; border-right-color: var(--c, var(--accent)); }
+#show .live .you { display: block; font: 15px/1.4 system-ui, sans-serif; color: var(--muted); margin-top: 6px; }
+#show .cols { display: grid; grid-template-columns: minmax(280px, 34%) 1fr; min-height: 0; }
+#show .facts, #show .visuals { overflow-y: auto; padding: 22px 28px; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+#show .facts { border-right: 1px solid var(--line); }
+#show .stands { font: 500 clamp(17px, 1.25vw, 21px)/1.5 Georgia, serif; margin: 0; }
+#show .open-q { display: flex; flex-direction: column; gap: 8px; }
+#show .open-q div { padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 15px; transition: background .3s, outline-color .3s; outline: 2px solid transparent; }
+#show .open-q div.now { outline-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 500; }
+#show .media { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+#show .media img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: 12px; border: 1px solid var(--line); cursor: zoom-in; background: var(--bubble); }
+#show .links { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+#show .lk { display: flex; flex-direction: column; text-decoration: none; color: inherit; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; transition: border-color .15s, transform .15s; }
+#show .lk:hover { border-color: var(--accent); transform: translateY(-2px); }
+#show .lk .im { aspect-ratio: 1.91 / 1; background: var(--bubble) center/cover; display: grid; place-items: center; color: var(--muted); font: 500 22px Georgia, serif; }
+#show .lk .tx { padding: 10px 12px; display: grid; gap: 2px; }
+#show .lk b { font-size: 15px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#show .lk p { margin: 0; font-size: 13px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 #show .lk small { color: var(--muted); font-size: 12px; }
 #show .sent { border: 1.5px solid var(--ok); border-radius: 12px; padding: 10px 12px; font-size: 14px; white-space: pre-wrap; }
 #show .sent b { color: var(--ok); display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
-#show .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+#show .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 8px; }
 #show .acts { display: flex; gap: 8px; flex-wrap: wrap; }
-#show .live { border-top: 1px solid var(--line); padding: 10px 18px; font-size: 14px; min-height: 44px; color: var(--muted); }
-#show .live b { color: var(--ink); font-weight: 500; }
+#show .empty { color: var(--muted); font-size: 15px; }
 #zoomimg { position: fixed; inset: 0; z-index: 20; background: rgb(0 0 0 / .8); display: grid; place-items: center; padding: 24px; cursor: zoom-out; }
 #zoomimg img { max-width: 100%; max-height: 100%; border-radius: 12px; }
-body.oncall.showing #says { opacity: 0; pointer-events: none; }
-@media (max-width: 760px) { #show { top: auto; left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); width: auto; height: 62vh; bottom: 64px; transform: translateY(calc(100% + 80px)); } }`;
+#hoverpv { position: fixed; z-index: 25; width: 380px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 18px 50px rgb(0 0 0 / .25); overflow: hidden; pointer-events: none; }
+#hoverpv .im { aspect-ratio: 1.91 / 1; background: var(--bubble) center/cover; }
+#hoverpv .tx { padding: 10px 12px; display: grid; gap: 4px; font-size: 13px; }
+#hoverpv b { font-size: 15px; } #hoverpv small { color: var(--muted); }
+@media (max-width: 1100px) { #show { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); top: auto; bottom: 64px; height: 66vh; }
+  #show .cols { grid-template-columns: 1fr; overflow-y: auto; } #show .facts { border-right: 0; overflow: visible; } #show .visuals { overflow: visible; } #show .live::before { display: none; }
+  body.oncall.showing #me { left: 50% !important; top: 15% !important; width: 110px; height: 110px; margin: -55px 0 0 -55px; } }`;
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   const el = document.createElement('aside'); el.id = 'show'; el.setAttribute('aria-live', 'polite');
-  el.innerHTML = '<header><small id="shProj"></small><h2 id="shTitle"></h2></header><div class="body" id="shBody"></div><div class="live" id="shLive"></div>';
+  el.innerHTML = '<header><div class="who"><small id="shProj"></small><h2 id="shTitle"></h2></div><div class="live" id="shLive"></div></header><div class="cols" id="shBody"></div>';
   document.body.appendChild(el);
 
   let notes = {}, cur = null, blobs = {}, previews = {};
@@ -69,21 +86,24 @@ body.oncall.showing #says { opacity: 0; pointer-events: none; }
     const open = n.open?.length ? n.open : [c ? c.needs : t.ask].filter(Boolean);
     const stands = n.stands || (c ? c.summary : t.receipt) || '';
     const media = n.media || [], images = media.filter(m => m.kind === 'image'), links = media.filter(m => m.kind === 'link');
-    $('shBody').innerHTML =
+    $('shBody').innerHTML = '<div class="facts">' +
       (stands ? `<p class="stands">${esc(stands)}</p>` : '') +
       (open.length ? `<div><div class="k">Waiting on you</div><div class="open-q">${open.map(q => `<div>${esc(q)}</div>`).join('')}</div></div>` : '') +
-      (images.length ? `<div><div class="k">Screenshots and images</div><div class="media" id="shMedia"></div></div>` : '') +
-      (links.length ? `<div><div class="k">Links</div><div class="links" id="shLinks">${links.map(l => `<a class="lk" href="${esc(l.url)}" target="_blank" rel="noopener" data-url="${esc(l.url)}"><span class="im"></span><span><b>${esc(l.title || host(l.url))}</b><small>${esc(host(l.url))}</small></span></a>`).join('')}</div></div>` : '') +
       (sentTo[id] || []).map(s => `<div class="sent"><b>Sent to this chat</b>${esc(s)}</div>`).join('') +
-      `<div class="acts">${c ? `<a class="btn" href="claude://claude.ai/epitaxy/${encodeURIComponent(id)}">Open in Claude</a>` : ''}<button class="btn" data-shread="${esc(id)}">Read the chat</button></div>`;
+      `<div class="acts">${c ? `<a class="btn" href="claude://claude.ai/epitaxy/${encodeURIComponent(id)}">Open in Claude</a>` : ''}<button class="btn" data-shread="${esc(id)}">Read the chat</button></div></div>` +
+      '<div class="visuals">' +
+      (images.length ? `<div><div class="k">Screenshots and images</div><div class="media" id="shMedia"></div></div>` : '') +
+      (links.length ? `<div><div class="k">Links</div><div class="links" id="shLinks">${links.map(l => `<a class="lk" href="${esc(l.url)}" target="_blank" rel="noopener" data-url="${esc(l.url)}"><span class="im">${esc(host(l.url)[0] || '').toUpperCase()}</span><span class="tx"><b>${esc(l.title || host(l.url))}</b><p></p><small>${esc(host(l.url))}</small></span></a>`).join('')}</div></div>` : '') +
+      (!images.length && !links.length ? '<p class="empty">No screenshots or links in this chat yet.</p>' : '') + '</div>';
     highlight(focusText);
     el.classList.add('open'); document.body.classList.add('showing');
     const mine = cur;
     images.forEach(async m => { const u = await img(m.url); if (u && cur === mine) $('shMedia')?.insertAdjacentHTML('beforeend', `<img src="${u}" alt="${esc(m.title || 'Screenshot')}">`) });
     links.forEach(async l => { const p = await preview(l.url); if (cur !== mine || !p) return;
       const a = $('shLinks')?.querySelector(`[data-url="${CSS.escape(l.url)}"]`); if (!a) return;
-      if (p.image) a.querySelector('.im').style.backgroundImage = `url("${p.image.replace(/"/g, '%22')}")`;
-      if (p.title && !l.title) a.querySelector('b').textContent = p.title });
+      if (p.image) { const im = a.querySelector('.im'); im.style.backgroundImage = `url("${p.image.replace(/"/g, '%22')}")`; im.textContent = '' }
+      if (p.title) a.querySelector('b').textContent = p.title;
+      if (p.description) a.querySelector('p').textContent = p.description });
     return true;
   }
   function highlight(text) {
@@ -96,7 +116,24 @@ body.oncall.showing #says { opacity: 0; pointer-events: none; }
   function hideShow() { el.classList.remove('open'); document.body.classList.remove('showing'); cur = null }
   window.showChat = showChat; window.hideShow = hideShow;
   window.showSent = (id, text) => { (sentTo[id] ||= []).push(text); if (cur === id) showChat(id) };
-  window.showLive = (who, text) => { $('shLive').innerHTML = text ? `<b>${who}:</b> ${esc(text.slice(-220))}` : '' };
+  let lastSaid = '';
+  window.showLive = (who, text) => { if (who !== 'You') lastSaid = text;
+    $('shLive').innerHTML = esc(lastSaid.slice(-260)) + (who === 'You' && text ? `<span class="you">You: ${esc(text.slice(-160))}</span>` : '') };
+
+  // hover any outside link on the page for a preview of where it goes: its picture, title and summary
+  let pv = null, pvFor = null;
+  document.addEventListener('mouseover', async e => {
+    const a = e.target.closest('a[href^="https://"]');
+    if (!a || a.closest('#show .lk')) return;
+    pvFor = a.href;
+    const p = await preview(a.href); if (pvFor !== a.href || !p || (!p.title && !p.image)) return;
+    pv?.remove(); pv = document.createElement('div'); pv.id = 'hoverpv';
+    pv.innerHTML = (p.image ? `<div class="im" style="background-image:url('${p.image.replace(/'/g, '%27')}')"></div>` : '') + `<div class="tx"><b>${esc(p.title || host(a.href))}</b>${p.description ? `<span>${esc(p.description.slice(0, 200))}</span>` : ''}<small>${esc(host(a.href))}</small></div>`;
+    document.body.appendChild(pv);
+    const r = a.getBoundingClientRect(), w = 380, x = Math.min(innerWidth - w - 12, Math.max(12, r.left)), below = r.bottom + 8 + pv.offsetHeight < innerHeight;
+    pv.style.left = x + 'px'; pv.style.top = (below ? r.bottom + 8 : r.top - 8 - pv.offsetHeight) + 'px';
+  });
+  document.addEventListener('mouseout', e => { if (e.target.closest('a[href^="https://"]')) { pvFor = null; pv?.remove(); pv = null } });
 
   el.addEventListener('click', e => {
     const i = e.target.closest('#shMedia img'); if (i) { const z = document.createElement('div'); z.id = 'zoomimg'; z.innerHTML = `<img src="${i.src}" alt="">`; z.onclick = () => z.remove(); document.body.appendChild(z) }
