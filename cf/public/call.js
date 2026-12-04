@@ -12,6 +12,7 @@
   const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s) };
   const unb64 = str => { const s = atob(str), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b };
 
+  let record = {at: 0, sent: []};
   let ws = null, ctx, mic, node, playhead = 0, sources = [], told = new Set(), heard = '', spoke = '', quietSince = 0, timer;
   const on = () => !!ws;
   window.callOn = on;
@@ -37,13 +38,23 @@
     return (r.turns || []).slice(-n).map(x => `${x.role === 'user' ? 'Kamal' : 'Claude'}: ${clip(x.text, 1500)}`).join('\n');
   }
   async function context(list) {
-    const got = await Promise.all(list.slice(0, 12).map(i => turnsOf(i.id, 8).catch(() => '')));
-    return list.slice(0, 12).map((i, k) => got[k] ? `### [${i.id}] ${i.title}\n${got[k]}` : '').filter(Boolean).join('\n\n');
+    await window.loadNotes?.();
+    const deep = list.slice(0, 6), got = await Promise.all(deep.map(i => turnsOf(i.id, 8).catch(() => '')));
+    return list.map((i, k) => { const n = window.chatNote?.(i.id) || {};
+      return `### [${i.id}] ${i.title}` + (n.stands ? `\nWhere it stands: ${n.stands}` : '') + (n.open?.length ? `\nOpen for Kamal: ${n.open.join(' | ')}` : '') +
+        (n.media?.length ? `\nOn screen when shown: ${n.media.filter(m => m.kind === 'image').length} images, links: ${n.media.filter(m => m.kind === 'link').map(m => m.title || m.url).join('; ')}` : '') +
+        (got[k] ? `\nRecent:\n${got[k]}` : '') }).join('\n\n');
+  }
+  // where the last calls stopped: chats already briefed go last unless they moved since
+  let done = {};
+  async function loadDone() {
+    try { const r = await (await fetch('/api/one/calls')).json(); for (const c of r.calls || []) for (const x of c.sent || []) done[x.id] = Math.max(done[x.id] || 0, c.at) } catch {}
   }
 
   function instructions(list, ctx) {
     return `You are Unwall, the friendly face on Kamal's screen, on a long, relaxed voice call with him. He runs many projects through Claude chats. You have read them (below). Your job is to get out of his head everything each chat needs to do the work exactly the way he wants it: he is a perfectionist and details matter.
 How to talk: like a thoughtful colleague on the phone. Short spoken sentences. One question at a time, then listen. Never read ids, links, file names or lists out loud.
+His screen: whenever you move to a chat, call show_chat with its id first, so its state, screenshots, images and links appear beside you; refer to them ("the screenshot on your right shows…", "I've put the PR link there"). Call show_chat again with about = the open question when you move to the next question in the same chat.
 How to work through a chat: say in a sentence or two where it stands, in your own words, from what you read. Then ask what he wants, and follow up on the nuances: why, what good looks like, edge cases, what to avoid, who it's for, by when. Answer his questions yourself from what you read; never pass a question of his on to a chat. If you need more of a chat's history, call read_chat.
 Only when that chat is fully talked through, sum it up back to him in a few sentences and ask if that's right. When he agrees, call send_to_chat once with a complete brief: every decision, preference and reason he gave, written in first person as he'd say it, enough for the chat to do the work without asking again. Never send short answers like "yes" or "both".
 Then move to the next chat, most important first. He can talk for hours; never rush him or say "next" after every answer. If he says bye, call end_call.
@@ -59,6 +70,7 @@ ${ctx || '(not loaded)'}`;
   const tools = [{functionDeclarations: [
     {name: 'send_to_chat', description: 'Send one complete brief to a chat, only after talking it through and he agreed to your summary.', parameters: {type: 'OBJECT', properties: {id: {type: 'STRING', description: 'the chat id in brackets'}, message: {type: 'STRING', description: 'the full brief in first person: every decision, preference and reason he gave'}}, required: ['id', 'message']}},
     {name: 'read_chat', description: "Read more of a chat's recent history.", parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}}, required: ['id']}},
+    {name: 'show_chat', description: "Put a chat's state, open questions, screenshots and links on his screen. Call it whenever you start talking about a chat.", parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}, about: {type: 'STRING', description: 'the open question you are on now, if any'}}, required: ['id']}},
     {name: 'open_chat', description: 'Show one chat on his screen.', parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}}, required: ['id']}},
     {name: 'end_call', description: 'End the call.', parameters: {type: 'OBJECT', properties: {}}},
   ]}];
@@ -81,8 +93,9 @@ ${ctx || '(not loaded)'}`;
       if (!known) response = {ok: false, error: 'unknown chat id'};
       // a bare "yes" or "both" leaves the chat guessing and costs another round trip
       else if (String(a.message || '').trim().split(/\s+/).length < 12) response = {ok: false, error: 'Too short. Talk it through, then send the full brief with his decisions and reasons.'};
-      else send(a.message, a.id);
+      else { send(a.message, a.id); window.showSent?.(a.id, a.message); record.sent.push({id: a.id, title: deskById(a.id)?.title || threads[a.id]?.name || '', text: a.message}) }
     }
+    else if (fc.name === 'show_chat') response = (await window.showChat?.(a.id, a.about)) ? {ok: true, shown: window.chatNote?.(a.id) || null} : {ok: false, error: 'unknown chat id'};
     else if (fc.name === 'read_chat') response = known ? {history: (await turnsOf(a.id, 30)).slice(-14000)} : {error: 'unknown chat id'};
     else if (fc.name === 'open_chat') { const x = queue().find(x => x.desk === a.id || x.thread === a.id); if (x) jump(x); else response = {ok: false, error: 'not found'} }
     else if (fc.name === 'end_call') setTimeout(() => endCall(), 1500);
@@ -100,7 +113,10 @@ ${ctx || '(not loaded)'}`;
     if (!r.token) { mic.getTracks().forEach(t => t.stop()); $('me').classList.remove('ringing'); return say(r.error === 'no voice key yet' ? 'Voice calls need a Gemini key on Unwall first.' : "Couldn't start the call. Try again.", 6000) }
     await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], {type: 'application/javascript'})));
     node = new AudioWorkletNode(ctx, 'down16k'); ctx.createMediaStreamSource(mic).connect(node);
-    const list = items(); told = new Set(list.map(i => i.id + '|' + i.what));
+    await loadDone();
+    const changed = i => (deskById(i.id)?.active || threads[i.id]?.at || 0) > (done[i.id] || 0) || !done[i.id];
+    const list = [...items().filter(changed), ...items().filter(i => !changed(i)).map(i => ({...i, what: '(already briefed on an earlier call; nothing new since) ' + i.what}))];
+    told = new Set(list.map(i => i.id + '|' + i.what)); record = {at: Date.now(), sent: []};
     say('Reading your chats…');
     const memo = await context(list);
     connect(r, instructions(list, memo));
@@ -135,8 +151,8 @@ ${ctx || '(not loaded)'}`;
       if (m.toolCall) return (m.toolCall.functionCalls || []).forEach(fc => tool(fc));
       const sc = m.serverContent; if (!sc) return;
       for (const p of sc.modelTurn?.parts || []) if (p.inlineData?.data) play(unb64(p.inlineData.data), +(p.inlineData.mimeType.match(/rate=(\d+)/)?.[1] || 24000));
-      if (sc.inputTranscription?.text) { heard += sc.inputTranscription.text; say(`<span class="hint">You:</span> ${esc(heard.slice(-160))}`) }
-      if (sc.outputTranscription?.text) { spoke += sc.outputTranscription.text; say(esc(spoke.slice(-200))) }
+      if (sc.inputTranscription?.text) { heard += sc.inputTranscription.text; say(`<span class="hint">You:</span> ${esc(heard.slice(-160))}`); window.showLive?.('You', heard) }
+      if (sc.outputTranscription?.text) { spoke += sc.outputTranscription.text; say(esc(spoke.slice(-200))); window.showLive?.('Unwall', spoke) }
       if (sc.interrupted) stopPlayback();
       if (sc.turnComplete || sc.interrupted) { heard = ''; spoke = '' }
     };
@@ -168,7 +184,8 @@ ${ctx || '(not loaded)'}`;
     try { w?.close() } catch {}
     stopPlayback(); mic?.getTracks().forEach(t => t.stop()); mic = null;
     try { ctx?.close() } catch {}
-    document.body.classList.remove('oncall'); $('me').classList.remove('ringing'); mood('');
+    document.body.classList.remove('oncall'); $('me').classList.remove('ringing'); mood(''); window.hideShow?.();
+    if (record.at) { fetch('/api/one/calls', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({...record, ended: Date.now()})}).catch(() => {}); record = {at: 0, sent: []} }
     say(dropped ? 'Call dropped. Tap me to call again.' : 'Bye. Tap me when you want to talk.', 4000);
   }
   window.startCall = startCall; window.endCall = () => endCall(false);
