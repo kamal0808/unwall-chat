@@ -25,6 +25,8 @@
       const c = x.kind === 'desk' ? deskById(x.desk) : null, t = c ? null : threads[x.thread];
       const id = c ? c.id : t?.id;
       if (!id || seen.has(id)) continue;
+      // client work stays off the free Gemini tier (Google may learn from it) until each client has its own paid key
+      if (/gostock|stockup|qbd|quickbooks|peoplewiz|dashoz|apricot|timey/i.test(`${projOf(x) || ''} ${c ? c.folder : t?.folder || ''}`)) continue;
       seen.add(id);
       out.push({id, project: projOf(x) || 'other', title: c ? c.title : t.name, what: (c ? c.needs || c.summary : x.text || t.ask || t.receipt || '').slice(0, 300), asks: c ? c.state === 'asked' : x.kind === 'ask'});
       if (out.length >= 30) break;
