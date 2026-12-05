@@ -98,7 +98,7 @@ body.oncall.showing #says { opacity: 0; pointer-events: none; }
     highlight(focusText);
     el.classList.add('open'); document.body.classList.add('showing');
     const mine = cur;
-    images.forEach(async m => { const u = await img(m.url); if (u && cur === mine) $('shMedia')?.insertAdjacentHTML('afterbegin', `<img src="${u}" alt="${esc(m.title || 'Screenshot')}">`) });
+    [...new Map(images.map(m => [m.url, m])).values()].forEach(async m => { const u = await img(m.url), box = $('shMedia'); if (u && cur === mine && box && !box.querySelector(`[data-u="${CSS.escape(m.url)}"]`)) box.insertAdjacentHTML('afterbegin', `<img data-u="${esc(m.url)}" src="${u}" alt="${esc(m.title || 'Screenshot')}">`) });
     links.forEach(async l => { const p = await preview(l.url); if (cur !== mine || !p) return;
       const a = $('shMedia')?.querySelector(`[data-url="${CSS.escape(l.url)}"]`); if (!a) return;
       if (p.image) { const im = a.querySelector('.im'); im.style.backgroundImage = `url("${p.image.replace(/"/g, '%22')}")`; im.textContent = '' }
