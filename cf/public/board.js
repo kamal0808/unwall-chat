@@ -73,7 +73,7 @@ function drawBoard() {
   const sig = JSON.stringify(chatsByProject().map(([p, c]) => [p, c.map(x => [x.id, x.title, x.state, x.status.slice(0, 90)])]));
   if (sig === sigLast) return;
   sigLast = sig; cards = {};
-  const mine = X.convertToExcalidrawElements(boardSkeleton());
+  const mine = X.convertToExcalidrawElements(boardSkeleton(), {regenerateIds: false});
   const keep = api.getSceneElements().filter(e => !e.id.startsWith('u-c-') && !e.id.startsWith('u-f-') && !(e.containerId || '').startsWith('u-c-'));
   const first = !api.getSceneElements().length;
   api.updateScene({elements: [...keep, ...mine]});
@@ -99,7 +99,7 @@ async function image(url, w) {
 }
 function clearStage() { if (!api || !stageIds.length) return; const gone = new Set(stageIds); api.updateScene({elements: api.getSceneElements().filter(e => !gone.has(e.id) && !gone.has(e.containerId))}); stageIds = [] }
 function addStage(sk, focus) {
-  const els = X.convertToExcalidrawElements(sk).map(e => sk.find(s => s.id === e.id)?.link ? {...e, link: sk.find(s => s.id === e.id).link} : e);
+  const els = X.convertToExcalidrawElements(sk, {regenerateIds: false}).map(e => sk.find(s => s.id === e.id)?.link ? {...e, link: sk.find(s => s.id === e.id).link} : e);
   stageIds.push(...els.map(e => e.id));
   api.updateScene({elements: [...api.getSceneElements(), ...els]});
   if (focus) api.scrollToContent(api.getSceneElements().filter(e => focus.includes(e.id) || stageIds.includes(e.id)), {fitToViewport: true, viewportZoomFactor: .85, animate: true, duration: 700});
