@@ -76,6 +76,17 @@ export default {
       const text = (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('');
       return text ? json({text}) : json({error: 'no answer', status: r.status}, 502);
     }
+    // the brain's words, spoken: Gemini text-to-speech, 24 kHz PCM back to the page
+    if (url.pathname === '/api/one/tts' && req.method === 'POST') {
+      if (!env.GEMINI_API_KEY) return json({error: 'no key'}, 503);
+      const {text} = await req.json().catch(() => ({}));
+      if (!text || text.length > 3000) return json({error: 'bad text'}, 400);
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent', {method: 'POST', headers: {'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY},
+        body: JSON.stringify({contents: [{parts: [{text: 'Say this warmly and naturally, like a friend on the phone: ' + text}]}], generationConfig: {responseModalities: ['AUDIO'], speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Aoede'}}}}})});
+      const j = await r.json().catch(() => ({}));
+      const part = j.candidates?.[0]?.content?.parts?.find(x => x.inlineData);
+      return part ? json({data: part.inlineData.data, mime: part.inlineData.mimeType}) : json({error: 'no audio', status: r.status}, 502);
+    }
     // a live voice call with the mascot: the browser talks to Gemini Live with a one-use token, never the key
     if (url.pathname === '/api/one/voice' && req.method === 'POST') {
       if (!env.GEMINI_API_KEY) return json({error: 'no voice key yet'}, 503);
@@ -159,6 +170,13 @@ export class Box extends DurableObject {
       s.inbox.push({type: 'message', re: you.id, text: text.trim(), quote: quote || null, revive: revive?.cli ? revive : null, images: imgs.length, cross: ['allow', 'deny'].includes(cross) ? cross : null, desktop: desk});
       await this.save(); this.wake();
       return json({ok: true}, 202);
+    }
+    // a spoken turn on a call: it goes straight to the Claude brain on the Air as Kamal's own message
+    if (p === '/api/one/voice-turn' && req.method === 'POST') {
+      const {text, fresh} = await body();
+      if (typeof text !== 'string' || !text.trim() || text.length > 20000) return json({error: 'empty'}, 400);
+      s.inbox.push({type: 'voice', re: 'v' + Date.now(), text: text.trim(), fresh: !!fresh});
+      await this.save(); this.wake(); return json({ok: true}, 202);
     }
     // cards Kamal has dealt with (read, answered, cleared) leave the "for you" strip
     if (p === '/api/one/seen' && req.method === 'POST') {

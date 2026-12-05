@@ -745,8 +745,74 @@ def remember_always(job):
         call("/api/relay/permission", {"text": t["ask"]}, timeout=30)
 
 
+BRAIN_PROMPT = """You are Unwall, the face on Kamal's screen, and he is talking to you by voice. His messages are speech transcripts (expect small errors) and they are his own words: approvals he gives here are his.
+Reply as spoken words: one to three short, warm sentences, like a friend on the phone. No markdown, no lists, never read out ids, links, file names or numbers like PR 215 (say "the mail fix"). One question at a time, then stop and let him answer. Stay on one topic until he moves on.
+Anything to look at goes in ```ui blocks (JSON) in the same reply; they pop up around you on his screen and are not read aloud. Types: chat {id} (shows that chat's summary, screenshots and links; use it whenever you start on a chat), page {url, title} (opens a live web page next to you), link {url, label}, image {url}, video {url}, diagram {mermaid, title}, table {columns, rows, title}, stats {items: [{label, value}]}, bars {items}, steps {items: [{text, done}]}, text {text}. Show rather than describe.
+You have his permissions and tools. Do quick things yourself (gh, files, git, Ideato, the browser on the Mac mini, Composio). For anything longer than a minute, start it in the background (a background Agent, or `claude --resume <cliSessionId>` in that chat's folder for a desktop chat, or a new session) and keep talking; tell him it's running and you'll say when it's done. Never stop the conversation to wait on long work. Don't promise what you don't start.
+Never tell him something is impossible before trying. His rules (CLAUDE.md, memory) still apply, including his yes before sending, posting or paying, and he can give that yes right here."""
+
+
+class Brain:
+    """One long-running Claude Code session that a voice call talks to: each spoken turn is written to it as Kamal's own message."""
+
+    def __init__(self):
+        self.p, self.sid, self.lock = None, None, threading.Lock()
+
+    def start(self):
+        env = dict(os.environ, PATH=f"{HOME}/.local/bin:/opt/homebrew/bin:/usr/bin:/bin", UNWALL_RELAY="1")
+        if CFG.get("CLAUDE_CODE_OAUTH_TOKEN"):
+            env["CLAUDE_CODE_OAUTH_TOKEN"] = CFG["CLAUDE_CODE_OAUTH_TOKEN"]
+        cmd = [CLAUDE, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "sonnet",
+               "--permission-mode", "auto", "--append-system-prompt", BRAIN_PROMPT + "\n\n" + UI_GUIDE]
+        if self.sid:
+            cmd += ["--resume", self.sid]
+        self.p = subprocess.Popen(cmd, cwd=os.path.join(DEV, "topc"), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True, bufsize=1)
+        threading.Thread(target=self.read, args=(self.p,), daemon=True).start()
+
+    def say(self, text, fresh=False):
+        with self.lock:
+            if not self.p or self.p.poll() is not None:  # kept warm between calls: starting one takes about a minute
+                self.start()
+            self.p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}) + "\n")
+            self.p.stdin.flush()
+
+    def read(self, p):
+        for line in p.stdout:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if ev.get("type") == "system" and ev.get("session_id"):
+                self.sid = ev["session_id"]
+            elif ev.get("type") == "assistant" and not ev.get("parent_tool_use_id"):
+                for b in (ev.get("message") or {}).get("content") or []:
+                    try:
+                        if b.get("type") == "text" and b.get("text", "").strip():
+                            event(kind="voice", text=b["text"].strip())
+                        elif b.get("type") == "tool_use":
+                            event(kind="voice", tool=b.get("name", ""))
+                    except Exception as e:
+                        print("brain event:", str(e)[:200], flush=True)
+            elif ev.get("type") == "result":
+                try:
+                    event(kind="voice", done=True)
+                except Exception:
+                    pass
+
+
+BRAIN = Brain()
+
+
 def handle(job):
-    print("job", job.get("re"), "revive" if job.get("revive") else "message", flush=True)
+    print("job", job.get("re"), job.get("type") if job.get("type") == "voice" else "revive" if job.get("revive") else "message", flush=True)
+    if job.get("type") == "voice":
+        try:
+            BRAIN.say(job["text"], job.get("fresh"))
+        except Exception as e:
+            print("brain:", str(e)[:200], flush=True)
+            event(kind="voice", text="I lost my train of thought for a second. Say that again?", done=True)
+        return
     try:
         paths = []
         for i, d in enumerate(job.get("imgs") or []):
@@ -806,6 +872,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: HALT.set())
     threading.Thread(target=publish_desktop, daemon=True).start()
     threading.Thread(target=note_loop, daemon=True).start()
+    threading.Thread(target=BRAIN.start, daemon=True).start()
     workers = []
     while not HALT.is_set() or any(w.is_alive() for w in workers):
         try:
