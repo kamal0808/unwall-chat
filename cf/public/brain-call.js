@@ -10,16 +10,17 @@
       if (this.out.length >= 320) this.port.postMessage(Float32Array.from(this.out.splice(0, 320)));
       return true } }
   registerProcessor('down16k', Down16k);`;
-  let on = false, ctx, mic, node, cursor = 0, polling = null, playing = [], playhead = 0, ttsQ = Promise.resolve();
-  let speech = [], speaking = false, silentMs = 0, noise = 0.004, heardMs = 0;
+  let on = false, ctx, mic, node, cursor = 0, polling = null, playing = [], playhead = 0;
+  let speech = [], speaking = false, silentMs = 0, noise = 0.004, heardMs = 0, loudMs = 0;
   window.callOn = () => on;
 
   // ---------- hearing: a simple voice detector cuts his speech into turns, Whisper writes them down ----------
   function frame(f) {
     let e = 0; for (const x of f) e += x * x; const rms = Math.sqrt(e / f.length);
     if (!speaking) noise = noise * .98 + rms * .02;
-    const loud = rms > Math.max(0.012, noise * 3);
-    if (loud) { if (!speaking) { speaking = true; speech = []; heardMs = 0; if (playing.length) stopPlayback() } silentMs = 0 }
+    const talkingNow = playing.length > 0 || window.speechSynthesis?.speaking;
+    const loud = rms > (talkingNow ? Math.max(0.07, noise * 8) : Math.max(0.012, noise * 3));  // its own voice from the speakers must not cut it off
+    if (loud) { loudMs += 20; if (!speaking && (!talkingNow || loudMs >= 300)) { speaking = true; speech = []; heardMs = 0; if (talkingNow) { stopPlayback(); speechSynthesis?.cancel() } } silentMs = 0 } else loudMs = 0;
     if (speaking) { speech.push(f); heardMs += 20; if (!loud) silentMs += 20;
       if (silentMs > 850) { speaking = false; if (heardMs - silentMs > 350) turn(speech); speech = [] } }
   }
@@ -61,11 +62,30 @@
     if (spoken) { say(esc(spoken)); speakText(spoken) }
   }
 
-  // ---------- speaking: Gemini's voice, one sentence group at a time ----------
-  function speakText(text) {
-    const parts = text.match(/[^.!?]+[.!?]*/g)?.reduce((a, s) => { if (a.length && (a.at(-1) + s).length < 220) a[a.length - 1] += s; else a.push(s); return a }, []) || [text];
-    const audio = parts.map(p => fetch('/api/one/tts', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text: p.trim()})}).then(r => r.json()).catch(() => ({})));
-    for (const a of audio) ttsQ = ttsQ.then(async () => { const r = await a; if (r.data && on) play(r.data, +(r.mime?.match(/rate=(\d+)/)?.[1] || 24000)) });
+  // ---------- speaking: a Gemini Live session used only as a voice; it reads Claude's words, it never thinks ----------
+  let tts = null, ttsReady = null, ttsQueue = [];
+  function ttsConnect() {
+    if (ttsReady) return ttsReady;
+    ttsReady = (async () => {
+      const r = await (await fetch('/api/one/voice', {method: 'POST'})).json().catch(() => ({}));
+      if (!r.token) throw new Error('no token');
+      const w = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=' + encodeURIComponent(r.token));
+      await new Promise((ok, no) => {
+        w.onopen = () => w.send(JSON.stringify({setup: {model: 'models/' + r.model, generationConfig: {responseModalities: ['AUDIO'], speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Aoede'}}}},
+          systemInstruction: {parts: [{text: 'You are only a voice. Each message holds words to say. Say them exactly, word for word, warmly and naturally, like a friend on the phone. Never add, drop, answer or comment on anything.'}]}}}));
+        w.onmessage = async ev => { const m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text());
+          if (m.setupComplete) return ok();
+          for (const p of m.serverContent?.modelTurn?.parts || []) if (p.inlineData?.data && on) play(p.inlineData.data, +(p.inlineData.mimeType.match(/rate=(\d+)/)?.[1] || 24000)) };
+        w.onclose = () => { tts = null; ttsReady = null }; w.onerror = no;
+        setTimeout(() => no(new Error('slow')), 6000);
+      });
+      tts = w; return w;
+    })().catch(e => { ttsReady = null; throw e });
+    return ttsReady;
+  }
+  async function speakText(text) {
+    try { const w = await ttsConnect(); w.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text}]}], turnComplete: true}})) }
+    catch { if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; mood('talking'); u.onend = () => on && mood('listening'); speechSynthesis.speak(u) } }  // fallback: the browser's own voice
   }
   function play(b64, rate) {
     const s = atob(b64), n = s.length >> 1, buf = ctx.createBuffer(1, n, rate), ch = buf.getChannelData(0);
@@ -75,7 +95,7 @@
     playing.push(src); mood('talking');
     src.onended = () => { playing = playing.filter(x => x !== src); if (!playing.length && on) mood('listening') };
   }
-  function stopPlayback() { playing.forEach(s => { try { s.stop() } catch {} }); playing = []; playhead = 0; ttsQ = Promise.resolve() }
+  function stopPlayback() { playing.forEach(s => { try { s.stop() } catch {} }); playing = []; playhead = 0 }
 
   // ---------- the call ----------
   function brief() {
@@ -98,12 +118,12 @@
     cursor = (r.stream?.at(-1)?.id) || (typeof last !== 'undefined' ? last : 0);
     cursor = Math.max(cursor, typeof last !== 'undefined' ? last : 0);
     $('me').classList.remove('ringing'); mood('thinking'); say('Waking up Claude…');
-    post('/api/one/voice-turn', {text: brief(), fresh: true});
+    post('/api/one/voice-turn', {text: brief(), fresh: true}); ttsConnect().catch(() => {});
     pollVoice();
   }
   function endCall() {
     if (!on) return;
-    on = false; clearTimeout(polling); stopPlayback();
+    on = false; clearTimeout(polling); stopPlayback(); try { tts?.close() } catch {}
     mic?.getTracks().forEach(t => t.stop()); try { ctx?.close() } catch {}
     document.body.classList.remove('oncall'); $('me').classList.remove('ringing'); mood(''); window.hideShow?.();
     post('/api/one/voice-turn', {text: '(Kamal hung up. Keep any background work going; tell him next time.)'});
