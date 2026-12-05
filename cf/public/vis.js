@@ -146,7 +146,9 @@ body.oncall #says { left: 50% !important; top: auto !important; bottom: 64px; tr
   box.addEventListener('click', e => {
     const img = e.target.closest('.shot'); if (img) { const z = document.createElement('div'); z.id = 'zoomimg'; z.innerHTML = `<img src="${img.src}" alt="">`; z.onclick = () => z.remove(); document.body.appendChild(z); window.tellCall?.('(Kamal opened a picture on screen. Ask what he sees, or explain it.)') }
     const q = e.target.closest('.q'); if (q) { highlight(q.textContent); window.tellCall?.(`(Kamal clicked this open question; take it now: ${q.textContent})`) }
-    const l = e.target.closest('.lk'); if (l) window.tellCall?.(`(Kamal opened the link "${l.querySelector('b').textContent}".)`);
+    const l = e.target.closest('.lk');
+    if (l && window.unwallShell?.isShell) { e.preventDefault(); showVisual({kind: 'page', url: l.href, title: l.querySelector('b').textContent}) }  // in the app a link opens live, right here
+    if (l) window.tellCall?.(`(Kamal opened the link "${l.querySelector('b').textContent}".)`);
   });
   addEventListener('resize', () => { const S = slots(); shown.forEach((x, k) => { const s = S[k]; if (s) { Object.assign(x.el.style, {left: s.x + 'px', top: s.y + 'px'}); x.el.style.setProperty('--w', s.w + 'px'); x.el.style.setProperty('--h', s.h + 'px') } }) });
   window.loadNotes(); setInterval(() => document.visibilityState === 'visible' && window.loadNotes(), 60000);
