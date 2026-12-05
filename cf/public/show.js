@@ -23,11 +23,12 @@ body.oncall.showing #says { opacity: 0; pointer-events: none; }
 #show .facts { border-right: 1px solid var(--line); }
 #show .stands { font: 500 clamp(17px, 1.25vw, 21px)/1.5 Georgia, serif; margin: 0; }
 #show .open-q { display: flex; flex-direction: column; gap: 8px; }
-#show .open-q div { padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 15px; transition: background .3s, outline-color .3s; outline: 2px solid transparent; }
+#show .open-q div { cursor: pointer; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 15px; transition: background .3s, outline-color .3s; outline: 2px solid transparent; }
 #show .open-q div.now { outline-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 500; }
-#show .media { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
-#show .media img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: 12px; border: 1px solid var(--line); cursor: zoom-in; background: var(--bubble); }
-#show .links { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+#show .wall { columns: 280px; column-gap: 14px; }
+#show .wall > * { break-inside: avoid; margin-bottom: 14px; display: block; }
+#show .wall img { width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--line); cursor: zoom-in; background: var(--bubble); transition: transform .15s, box-shadow .15s; }
+#show .wall img:hover { transform: translateY(-2px); box-shadow: 0 10px 30px rgb(0 0 0 / .18); }
 #show .lk { display: flex; flex-direction: column; text-decoration: none; color: inherit; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; transition: border-color .15s, transform .15s; }
 #show .lk:hover { border-color: var(--accent); transform: translateY(-2px); }
 #show .lk .im { aspect-ratio: 1.91 / 1; background: var(--bubble) center/cover; display: grid; place-items: center; color: var(--muted); font: 500 22px Georgia, serif; }
@@ -92,15 +93,14 @@ body.oncall.showing #says { opacity: 0; pointer-events: none; }
       (sentTo[id] || []).map(s => `<div class="sent"><b>Sent to this chat</b>${esc(s)}</div>`).join('') +
       `<div class="acts">${c ? `<a class="btn" href="claude://claude.ai/epitaxy/${encodeURIComponent(id)}">Open in Claude</a>` : ''}<button class="btn" data-shread="${esc(id)}">Read the chat</button></div></div>` +
       '<div class="visuals">' +
-      (images.length ? `<div><div class="k">Screenshots and images</div><div class="media" id="shMedia"></div></div>` : '') +
-      (links.length ? `<div><div class="k">Links</div><div class="links" id="shLinks">${links.map(l => `<a class="lk" href="${esc(l.url)}" target="_blank" rel="noopener" data-url="${esc(l.url)}"><span class="im">${esc(host(l.url)[0] || '').toUpperCase()}</span><span class="tx"><b>${esc(l.title || host(l.url))}</b><p></p><small>${esc(host(l.url))}</small></span></a>`).join('')}</div></div>` : '') +
+      (images.length || links.length ? `<div class="wall" id="shMedia">${links.map(l => `<a class="lk" href="${esc(l.url)}" target="_blank" rel="noopener" data-url="${esc(l.url)}"><span class="im">${esc(host(l.url)[0] || '').toUpperCase()}</span><span class="tx"><b>${esc(l.title || host(l.url))}</b><p></p><small>${esc(host(l.url))}</small></span></a>`).join('')}</div>` : '') +
       (!images.length && !links.length ? '<p class="empty">No screenshots or links in this chat yet.</p>' : '') + '</div>';
     highlight(focusText);
     el.classList.add('open'); document.body.classList.add('showing');
     const mine = cur;
-    images.forEach(async m => { const u = await img(m.url); if (u && cur === mine) $('shMedia')?.insertAdjacentHTML('beforeend', `<img src="${u}" alt="${esc(m.title || 'Screenshot')}">`) });
+    images.forEach(async m => { const u = await img(m.url); if (u && cur === mine) $('shMedia')?.insertAdjacentHTML('afterbegin', `<img src="${u}" alt="${esc(m.title || 'Screenshot')}">`) });
     links.forEach(async l => { const p = await preview(l.url); if (cur !== mine || !p) return;
-      const a = $('shLinks')?.querySelector(`[data-url="${CSS.escape(l.url)}"]`); if (!a) return;
+      const a = $('shMedia')?.querySelector(`[data-url="${CSS.escape(l.url)}"]`); if (!a) return;
       if (p.image) { const im = a.querySelector('.im'); im.style.backgroundImage = `url("${p.image.replace(/"/g, '%22')}")`; im.textContent = '' }
       if (p.title) a.querySelector('b').textContent = p.title;
       if (p.description) a.querySelector('p').textContent = p.description });
@@ -114,7 +114,7 @@ body.oncall.showing #says { opacity: 0; pointer-events: none; }
     best?.classList.add('now');
   }
   function hideShow() { el.classList.remove('open'); document.body.classList.remove('showing'); cur = null }
-  window.showChat = showChat; window.hideShow = hideShow;
+  window.showChat = showChat; window.hideShow = hideShow; window.shownChat = () => cur;
   window.showSent = (id, text) => { (sentTo[id] ||= []).push(text); if (cur === id) showChat(id) };
   let lastSaid = '';
   window.showLive = (who, text) => { if (who !== 'You') lastSaid = text;
@@ -136,7 +136,10 @@ body.oncall.showing #says { opacity: 0; pointer-events: none; }
   document.addEventListener('mouseout', e => { if (e.target.closest('a[href^="https://"]')) { pvFor = null; pv?.remove(); pv = null } });
 
   el.addEventListener('click', e => {
-    const i = e.target.closest('#shMedia img'); if (i) { const z = document.createElement('div'); z.id = 'zoomimg'; z.innerHTML = `<img src="${i.src}" alt="">`; z.onclick = () => z.remove(); document.body.appendChild(z) }
+    const tell = t => window.tellCall?.(t);
+    const i = e.target.closest('#shMedia img'); if (i) { const z = document.createElement('div'); z.id = 'zoomimg'; z.innerHTML = `<img src="${i.src}" alt="">`; z.onclick = () => z.remove(); document.body.appendChild(z); tell(`(Kamal opened a screenshot from "${$('shTitle').textContent}". Ask what he sees, or explain it if you know.)`) }
+    const q = e.target.closest('.open-q div'); if (q) { highlight(q.textContent); tell(`(Kamal clicked this open question; take it now: ${q.textContent})`) }
+    const l = e.target.closest('#shMedia .lk'); if (l) tell(`(Kamal opened the link "${l.querySelector('b').textContent}" in a new tab.)`);
     const r = e.target.closest('[data-shread]'); if (r) { const id = r.dataset.shread, x = queue().find(x => x.desk === id || x.thread === id) || (deskById(id) ? {kind: 'desk', desk: id, at: Date.now()} : null); if (x) jump(x) }
   });
   loadNotes(); setInterval(() => { if (document.visibilityState === 'visible') loadNotes() }, 60000);

@@ -518,6 +518,7 @@ const deskById = id => desk.find(c => c.id === id);
 const focusName = () => { const it = focus?.item; return !it ? '' : it.kind === 'claude' ? 'Unwall' : it.kind === 'desk' ? deskById(it.desk)?.title || 'chat' : threads[it.thread]?.name || 'thread' };
 function openNode(key) {
   const [k, id] = [key.slice(0, 1), key.slice(2)];
+  if (window.callOn?.()) return window.callPick?.(id);  // on a call, a click turns the talk to that chat
   const item = queue().find(x => keyOf(x) === key) || (k === 'd' ? {kind: 'desk', desk: id, at: deskById(id)?.active, key} : cards().find(x => x.thread === id) || {kind: 'thread', thread: id});
   jump(item);
 }

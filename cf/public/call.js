@@ -153,10 +153,12 @@ ${ctx || '(not loaded)'}`;
       if (m.toolCall) return (m.toolCall.functionCalls || []).forEach(fc => tool(fc));
       const sc = m.serverContent; if (!sc) return;
       for (const p of sc.modelTurn?.parts || []) if (p.inlineData?.data) play(unb64(p.inlineData.data), +(p.inlineData.mimeType.match(/rate=(\d+)/)?.[1] || 24000));
+      if (sc.turnComplete) followed = false;
       if (sc.inputTranscription?.text) { heard += sc.inputTranscription.text; say(`<span class="hint">You:</span> ${esc(heard.slice(-160))}`); window.showLive?.('You', heard) }
       if (sc.outputTranscription?.text) { spoke += sc.outputTranscription.text; say(esc(spoke.slice(-200))); window.showLive?.('Unwall', spoke) }
       if (sc.interrupted) stopPlayback();
-      if (sc.turnComplete || sc.interrupted) { heard = ''; spoke = '' }
+      if (sc.turnComplete || sc.interrupted) { follow(spoke); heard = ''; spoke = '' }
+      else if (spoke.length > 60 && !followed) { followed = follow(spoke) }
     };
     const mine = ws;
     ws.onclose = () => { if (ws === mine) handle ? reconnect() : endCall(true) };
@@ -170,6 +172,19 @@ ${ctx || '(not loaded)'}`;
     ws = null; try { old.onclose = null; old.close() } catch {}
     connect(r, null);
   }
+
+  let followed = false;
+  const sig = t => new Set((String(t).toLowerCase().match(/[a-z0-9]{4,}/g) || []).filter(w => !/^(that|this|with|have|from|your|what|should|would|they|them|then|there|about|into|just|chat|okay)$/.test(w)));
+  function follow(text) {
+    const said = sig(text); if (said.size < 2) return false;
+    let best = null, score = 0;
+    for (const i of items()) { const w = sig(i.title); let n = 0; w.forEach(x => said.has(x) && n++); const sc = n / Math.max(2, w.size); if (n >= 2 && sc > score) { score = sc; best = i } }
+    if (best && best.id !== window.shownChat?.()) { window.showChat?.(best.id); return true }
+    return false;
+  }
+  // his clicks steer the call: a card on the canvas, a question or a screenshot on the board
+  window.tellCall = text => { if (ws?.readyState === 1) ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text}]}], turnComplete: true}})) };
+  window.callPick = id => { window.showChat?.(id); const t = deskById(id)?.title || threads[id]?.name || ''; window.tellCall(`(Kamal clicked the chat "${t}" [${id}] on his screen. Switch to it now: one line on where it stands, then ask.)`) };
 
   // a reply that lands during the call is told at the next pause
   function updates() {
