@@ -102,7 +102,7 @@ function addStage(sk, focus) {
   const els = X.convertToExcalidrawElements(sk, {regenerateIds: false}).map(e => sk.find(s => s.id === e.id)?.link ? {...e, link: sk.find(s => s.id === e.id).link} : e);
   stageIds.push(...els.map(e => e.id));
   api.updateScene({elements: [...api.getSceneElements(), ...els]});
-  if (focus) api.scrollToContent(api.getSceneElements().filter(e => focus.includes(e.id) || stageIds.includes(e.id)), {fitToViewport: true, viewportZoomFactor: .85, animate: true, duration: 700});
+  if (focus) requestAnimationFrame(() => api.scrollToContent(api.getSceneElements().filter(e => focus.includes(e.id) || focus === 'stage' && stageIds.includes(e.id) || focus.length === 1 && stageIds.includes(e.id)), {fitToViewport: true, viewportZoomFactor: .85, animate: true, duration: 700}));
   return els;
 }
 let showSeq = 0;
@@ -117,20 +117,22 @@ async function showChat(id, about) {
   const stands = n.stands || (c ? c.summary : t.receipt) || '', open = n.open?.length ? n.open : [c ? c.needs : t.ask].filter(Boolean);
   const media = n.media || [], imgs = media.filter(m => m.kind === 'image').slice(0, 6), links = media.filter(m => m.kind === 'link').slice(0, 6);
   let y = top;
-  const sk = [{type: 'text', id: 'u-s-title', x: right, y, text: c ? c.title : t.name, fontSize: 36, strokeColor: '#c96442'}];
-  y += 60;
-  if (stands) { sk.push({type: 'text', id: 'u-s-stands', x: right, y, text: wrap(stands, 70), fontSize: 22}); y += 34 * wrap(stands, 70).split('\n').length + 20 }
+  const head = `${c ? c.title : t.name}${stands ? '\n\n' + wrap(stands, 62) : ''}`, hl = head.split('\n').length;
+  const sk = [{type: 'rectangle', id: 'u-s-title', x: right, y, width: 760, height: 34 * hl + 40, strokeColor: '#c96442', strokeWidth: 2, backgroundColor: dark ? '#2b2420' : '#fff8f3', fillStyle: 'solid', roundness: {type: 3},
+    label: {text: head, fontSize: 22, textAlign: 'left', verticalAlign: 'top'}}];
+  y += 34 * hl + 64;
   open.forEach((q, i) => { const lines = wrap(q, 60).split('\n').length;
     sk.push({type: 'rectangle', id: 'u-s-q' + i, x: right, y, width: 760, height: 30 * lines + 28, strokeColor: '#b7791f', backgroundColor: dark ? '#3a3220' : '#fdf3dc', fillStyle: 'solid', roundness: {type: 3}, label: {text: wrap(q, 60), fontSize: 20, textAlign: 'left'}});
     y += 30 * lines + 44 });
-  sk.push({type: 'arrow', id: 'u-s-arrow', x: ce.x + W, y: ce.y + H / 2, start: {id: card}, end: {id: 'u-s-title'}, strokeColor: '#c96442', strokeStyle: 'dashed'});
+  // the chat being talked about glows on the board; the camera flies to it and its stage
+  api.updateScene({elements: api.getSceneElements().map(e => e.id.startsWith('u-c-') ? {...e, strokeWidth: e.id === card ? 5 : (e.strokeColor === '#c96442' ? 2 : 1), version: e.version + 1, versionNonce: Math.random() * 1e9 | 0} : e)});
   addStage(sk, [card]);
   // pictures come in as they load, in a pin wall to the right of the words
   const colX = [right + 820, right + 1260, right + 1700], colY = [top, top, top];
   const pin = (h) => { const i = colY.indexOf(Math.min(...colY)); const at = [colX[i], colY[i]]; colY[i] += h + 24; return at };
   for (const m of imgs) {
     const im = await image(m.url, 420); if (seq !== showSeq) return true; if (!im) continue;
-    const [px, py] = pin(im.height); addStage([{type: 'image', id: 'u-s-i' + im.fileId, x: px, y: py, ...im}]);
+    const [px, py] = pin(im.height); addStage([{type: 'image', id: 'u-s-i' + im.fileId, x: px, y: py, ...im}], 'stage');
   }
   for (const l of links) {
     const p = await preview(l.url); if (seq !== showSeq) return true;
@@ -159,13 +161,13 @@ function drawDiagram(spec) {
   const nodes = (spec.nodes || []).slice(0, 14), edges = (spec.edges || []).slice(0, 24);
   const level = {}; nodes.forEach(n => level[n.id] = 0);
   for (let k = 0; k < nodes.length; k++) for (const e of edges) if (level[e.to] !== undefined && level[e.from] !== undefined) level[e.to] = Math.max(level[e.to], level[e.from] + 1);
-  const st = api.getSceneElements().filter(e => stageIds.includes(e.id)), base = st.length ? {x: Math.min(...st.map(e => e.x)), y: Math.max(...st.map(e => e.y + e.height)) + 120} : {x: 0, y: -600};
+  const st = api.getSceneElements().filter(e => stageIds.includes(e.id) && e.type !== 'arrow'), base = st.length ? {x: Math.min(...st.map(e => e.x)), y: Math.max(...st.map(e => e.y + e.height)) + 120} : {x: 0, y: -600};
   const per = {}, sk = [{type: 'text', id: 'u-s-dt' + Date.now(), x: base.x, y: base.y - 50, text: spec.title || 'Diagram', fontSize: 26, strokeColor: '#c96442'}];
   const nid = id => 'u-s-n' + String(id).replace(/[^\w-]/g, '');
   for (const n of nodes) { const l = level[n.id], i = (per[l] = (per[l] || 0) + 1) - 1;
     sk.push({type: 'rectangle', id: nid(n.id), x: base.x + l * 320, y: base.y + i * 130, width: 240, height: 90, backgroundColor: dark ? '#22303a' : '#e6f0f7', fillStyle: 'solid', roundness: {type: 3}, label: {text: wrap(n.label || n.id, 24), fontSize: 18}}) }
   for (const e of edges) if (level[e.from] !== undefined && level[e.to] !== undefined) sk.push({type: 'arrow', x: 0, y: 0, start: {id: nid(e.from)}, end: {id: nid(e.to)}, label: e.label ? {text: e.label, fontSize: 14} : undefined});
-  addStage(sk, sk.filter(s => s.id).map(s => s.id));
+  const ids = sk.filter(s => s.id).map(s => s.id); addStage(sk, ids.length > 1 ? ids : null);
   return true;
 }
 
