@@ -24,6 +24,15 @@ export default {
       const o = await env.MEDIA.get('m/' + mm[1]);
       return o ? new Response(o.body, {headers: {'content-type': o.httpMetadata?.contentType || 'image/png', 'cache-control': 'private, max-age=31536000, immutable'}}) : json({error: 'not found'}, 404);
     }
+    // a link's preview picture, fetched here so the board can draw it (pages can't read other sites' images)
+    if (url.pathname === '/api/one/img' && req.method === 'GET') {
+      let target; try { target = new URL(url.searchParams.get('url') || '') } catch { return json({error: 'bad url'}, 400) }
+      if (target.protocol !== 'https:') return json({error: 'https only'}, 400);
+      const r = await fetch(target.href, {signal: AbortSignal.timeout(6000), headers: {'user-agent': 'Mozilla/5.0 (compatible; UnwallPreview/1)'}}).catch(() => null);
+      const ct = r?.headers.get('content-type') || '';
+      if (!r?.ok || !ct.startsWith('image/') || Number(r.headers.get('content-length') || 0) > 6e6) return json({error: 'no image'}, 404);
+      return new Response(r.body, {headers: {'content-type': ct, 'cache-control': 'private, max-age=86400'}});
+    }
     // link preview: og:/twitter:/title tags of an https page, cached a day in R2
     if (url.pathname === '/api/one/preview' && req.method === 'GET') {
       let target;

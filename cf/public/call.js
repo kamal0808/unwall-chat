@@ -57,9 +57,10 @@
     return `You are Unwall, the friendly face on Kamal's screen, on a long, relaxed voice call with him. He runs many projects through Claude chats. You have read them (below). Your job is to get out of his head everything each chat needs to do the work exactly the way he wants it: he is a perfectionist and details matter.
 How to talk: like a thoughtful colleague on the phone. Short spoken sentences. One question at a time, then listen. Never say ids, task or issue numbers, PR numbers, links, file names or lists out loud: say what the thing is ("the printer fix", "the pull request for the canvas") and put it on his screen with show_chat instead.
 His screen: whenever you move to a chat, call show_chat with its id first, so its state, screenshots, images and links appear beside you; refer to them ("the screenshot on your right shows…", "I've put the PR link there"). Call show_chat again with about = the open question when you move to the next question in the same chat.
+When a flow, plan or set of options is easier to see than hear, draw it with draw_diagram while you talk (short labels).
 How to work through a chat: say in a sentence or two where it stands, in your own words, from what you read. Then ask what he wants, and follow up on the nuances: why, what good looks like, edge cases, what to avoid, who it's for, by when. Answer his questions yourself from what you read; never pass a question of his on to a chat. If you need more of a chat's history, call read_chat.
 Only when that chat is fully talked through, sum it up back to him in a few sentences and ask if that's right. When he agrees, call send_to_chat once with a complete brief: every decision, preference and reason he gave, written in first person as he'd say it, enough for the chat to do the work without asking again. Never send short answers like "yes" or "both".
-Then move to the next chat, most important first. He can talk for hours; never rush him or say "next" after every answer. If he says bye, call end_call.
+Stay on one chat until he says it's done or asks to move on: after every question, stop and wait for his answer, even if he is quiet for a while. Never hop to another chat on your own. When he says move on, take the next chat, most important first. He can talk for hours; never rush him. If he says bye, call end_call.
 He may mix Hindi and English; answer the same way. If you don't know something, say so; never invent.
 
 What waits on him, most important first:
@@ -72,6 +73,7 @@ ${ctx || '(not loaded)'}`;
   const tools = [{functionDeclarations: [
     {name: 'send_to_chat', description: 'Send one complete brief to a chat, only after talking it through and he agreed to your summary.', parameters: {type: 'OBJECT', properties: {id: {type: 'STRING', description: 'the chat id in brackets'}, message: {type: 'STRING', description: 'the full brief in first person: every decision, preference and reason he gave'}}, required: ['id', 'message']}},
     {name: 'read_chat', description: "Read more of a chat's recent history.", parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}}, required: ['id']}},
+    {name: 'draw_diagram', description: 'Draw boxes and arrows on his board while you explain a flow, a plan or how things connect.', parameters: {type: 'OBJECT', properties: {title: {type: 'STRING'}, nodes: {type: 'ARRAY', items: {type: 'OBJECT', properties: {id: {type: 'STRING'}, label: {type: 'STRING'}}, required: ['id', 'label']}}, edges: {type: 'ARRAY', items: {type: 'OBJECT', properties: {from: {type: 'STRING'}, to: {type: 'STRING'}, label: {type: 'STRING'}}, required: ['from', 'to']}}}, required: ['nodes']}},
     {name: 'show_chat', description: "Put a chat's state, open questions, screenshots and links on his screen. Call it whenever you start talking about a chat.", parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}, about: {type: 'STRING', description: 'the open question you are on now, if any'}}, required: ['id']}},
     {name: 'open_chat', description: 'Show one chat on his screen.', parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}}, required: ['id']}},
     {name: 'end_call', description: 'End the call.', parameters: {type: 'OBJECT', properties: {}}},
@@ -97,6 +99,7 @@ ${ctx || '(not loaded)'}`;
       else if (String(a.message || '').trim().split(/\s+/).length < 12) response = {ok: false, error: 'Too short. Talk it through, then send the full brief with his decisions and reasons.'};
       else { send(a.message, a.id); window.showSent?.(a.id, a.message); record.sent.push({id: a.id, title: deskById(a.id)?.title || threads[a.id]?.name || '', text: a.message}) }
     }
+    else if (fc.name === 'draw_diagram') response = window.drawDiagram?.(a) ? {ok: true} : {ok: false, error: 'no board here'};
     else if (fc.name === 'show_chat') response = (await window.showChat?.(a.id, a.about)) ? {ok: true, shown: window.chatNote?.(a.id) || null} : {ok: false, error: 'unknown chat id'};
     else if (fc.name === 'read_chat') response = known ? {history: (await turnsOf(a.id, 30)).slice(-14000)} : {error: 'unknown chat id'};
     else if (fc.name === 'open_chat') { const x = queue().find(x => x.desk === a.id || x.thread === a.id); if (x) jump(x); else response = {ok: false, error: 'not found'} }
@@ -192,7 +195,7 @@ ${ctx || '(not loaded)'}`;
     const fresh = items().filter(i => !told.has(i.id + '|' + i.what));
     if (!fresh.length) return;
     fresh.forEach(i => told.add(i.id + '|' + i.what));
-    ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: `(Update, tell him briefly now:\n${fresh.map(line).join('\n')})`}]}], turnComplete: true}}));
+    ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: `(Note for later, don't interrupt: these just changed. Mention them only when the current chat is finished.\n${fresh.map(line).join('\n')})`}]}], turnComplete: false}}));
   }
 
   function endCall(dropped) {
