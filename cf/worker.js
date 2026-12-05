@@ -10,6 +10,92 @@ export default {
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
     // one key for the page and the relay; the page keeps it in localStorage
     if (req.headers.get('authorization') !== `Bearer ${env.UNWALL_KEY}`) return json({error: 'locked'}, 401);
+    // chat media: the relay uploads images from transcripts, the page reads them back (R2)
+    if (url.pathname === '/api/relay/media' && req.method === 'POST') {
+      const name = url.searchParams.get('name') || '', ct = req.headers.get('content-type') || '';
+      if (!/^[0-9a-f]{16,64}\.(png|jpg|gif|webp)$/.test(name) || !ct.startsWith('image/')) return json({error: 'bad media'}, 400);
+      const b = await req.arrayBuffer();
+      if (!b.byteLength || b.byteLength > 15e6) return json({error: 'empty or too big'}, 400);
+      await env.MEDIA.put('m/' + name, b, {httpMetadata: {contentType: ct}});
+      return json({ok: true});
+    }
+    const mm = url.pathname.match(/^\/api\/one\/media\/([0-9a-f]{16,64}\.(?:png|jpg|gif|webp))$/);
+    if (mm && req.method === 'GET') {
+      const o = await env.MEDIA.get('m/' + mm[1]);
+      return o ? new Response(o.body, {headers: {'content-type': o.httpMetadata?.contentType || 'image/png', 'cache-control': 'private, max-age=31536000, immutable'}}) : json({error: 'not found'}, 404);
+    }
+    // a link's preview picture, fetched here so the board can draw it (pages can't read other sites' images)
+    if (url.pathname === '/api/one/img' && req.method === 'GET') {
+      let target; try { target = new URL(url.searchParams.get('url') || '') } catch { return json({error: 'bad url'}, 400) }
+      if (target.protocol !== 'https:') return json({error: 'https only'}, 400);
+      const r = await fetch(target.href, {signal: AbortSignal.timeout(6000), headers: {'user-agent': 'Mozilla/5.0 (compatible; UnwallPreview/1)'}}).catch(() => null);
+      const ct = r?.headers.get('content-type') || '';
+      if (!r?.ok || !ct.startsWith('image/') || Number(r.headers.get('content-length') || 0) > 6e6) return json({error: 'no image'}, 404);
+      return new Response(r.body, {headers: {'content-type': ct, 'cache-control': 'private, max-age=86400'}});
+    }
+    // link preview: og:/twitter:/title tags of an https page, cached a day in R2
+    if (url.pathname === '/api/one/preview' && req.method === 'GET') {
+      let target;
+      try { target = new URL(url.searchParams.get('url') || '') } catch { return json({error: 'bad url'}, 400) }
+      if (target.protocol !== 'https:' || /^(localhost|127\.|10\.|192\.168\.|\[)/.test(target.hostname)) return json({error: 'https only'}, 400);
+      const key = 'p/' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(target.href)))].map(x => x.toString(16).padStart(2, '0')).join('');
+      const hit = await env.MEDIA.get(key);
+      if (hit && Date.now() - hit.uploaded.getTime() < 864e5) return json(await hit.json());
+      let html = '';
+      try {
+        const r = await fetch(target.href, {signal: AbortSignal.timeout(5000), headers: {'user-agent': 'Mozilla/5.0 (compatible; UnwallPreview/1)', accept: 'text/html'}, redirect: 'follow'});
+        const rd = r.body.getReader(), dec = new TextDecoder();
+        for (let n = 0; n < 1e6;) { const {done, value} = await rd.read(); if (done) break; n += value.length; html += dec.decode(value, {stream: true}); if (/<\/head>/i.test(html)) break }
+        rd.cancel().catch(() => {});
+      } catch { /* an unreachable page still gets a host-only preview */ }
+      const meta = k => { const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${k}["'][^>]*>`, 'i')); const c = m && m[0].match(/content=["']([^"']*)["']/i); return c ? c[1].replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>') : '' };
+      const t = html.match(/<title[^>]*>([^<]*)<\/title>/i);
+      let image = meta('og:image') || meta('twitter:image');
+      try { image = image ? new URL(image, target).href : '' } catch { image = '' }
+      const out = {title: (meta('og:title') || meta('twitter:title') || (t ? t[1].trim() : '')).slice(0, 200), description: (meta('og:description') || meta('twitter:description') || meta('description')).slice(0, 300), image, site: meta('og:site_name') || target.hostname};
+      await env.MEDIA.put(key, JSON.stringify(out), {httpMetadata: {contentType: 'application/json'}});
+      return json(out);
+    }
+    // voice from the canvas: the browser records, Workers AI (Whisper) writes it down, so it works in every browser
+    if (url.pathname === '/api/one/hear' && req.method === 'POST') {
+      const b = new Uint8Array(await req.arrayBuffer());
+      if (!b.length || b.length > 10e6) return json({error: 'no audio or too long'}, 400);
+      let bin = '';
+      for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
+      const r = await env.AI.run('@cf/openai/whisper-large-v3-turbo', {audio: btoa(bin), language: 'en', initial_prompt: (url.searchParams.get('hint') || '').slice(0, 600)});
+      return json({text: (r.text || '').trim()});
+    }
+    // quick summaries for the relay's chat notes, on Gemini Flash: seconds instead of a minute of claude -p start-up
+    if (url.pathname === '/api/relay/summarize' && req.method === 'POST') {
+      if (!env.GEMINI_API_KEY) return json({error: 'no key'}, 503);
+      const {prompt} = await req.json().catch(() => ({}));
+      if (!prompt || prompt.length > 200000) return json({error: 'bad prompt'}, 400);
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {method: 'POST', headers: {'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY},
+        body: JSON.stringify({contents: [{role: 'user', parts: [{text: prompt}]}], generationConfig: {temperature: 0.2, maxOutputTokens: 700}})});
+      const j = await r.json().catch(() => ({}));
+      const text = (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('');
+      return text ? json({text}) : json({error: 'no answer', status: r.status}, 502);
+    }
+    // the brain's words, spoken: Gemini text-to-speech, 24 kHz PCM back to the page
+    if (url.pathname === '/api/one/tts' && req.method === 'POST') {
+      if (!env.GEMINI_API_KEY) return json({error: 'no key'}, 503);
+      const {text} = await req.json().catch(() => ({}));
+      if (!text || text.length > 3000) return json({error: 'bad text'}, 400);
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent', {method: 'POST', headers: {'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY},
+        body: JSON.stringify({contents: [{parts: [{text: 'Say this warmly and naturally, like a friend on the phone: ' + text}]}], generationConfig: {responseModalities: ['AUDIO'], speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Aoede'}}}}})});
+      const j = await r.json().catch(() => ({}));
+      const part = j.candidates?.[0]?.content?.parts?.find(x => x.inlineData);
+      return part ? json({data: part.inlineData.data, mime: part.inlineData.mimeType}) : json({error: 'no audio', status: r.status}, 502);
+    }
+    // a live voice call with the mascot: the browser talks to Gemini Live with a one-use token, never the key
+    if (url.pathname === '/api/one/voice' && req.method === 'POST') {
+      if (!env.GEMINI_API_KEY) return json({error: 'no voice key yet'}, 503);
+      const now = Date.now(), iso = ms => new Date(now + ms).toISOString();
+      const r = await fetch('https://generativelanguage.googleapis.com/v1alpha/auth_tokens', {method: 'POST', headers: {'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY},
+        body: JSON.stringify({uses: 1, expireTime: iso(30 * 60e3), newSessionExpireTime: iso(2 * 60e3)})});
+      const t = await r.json().catch(() => ({}));
+      return t.name ? json({token: t.name, model: env.GEMINI_LIVE_MODEL || 'gemini-3.8-live'}) : json({error: 'token failed', status: r.status}, 502);
+    }
     return env.BOX.get(env.BOX.idFromName('kamal')).fetch(req);
   },
 };
@@ -36,22 +122,68 @@ export class Box extends DurableObject {
     if (p === '/api/one' && req.method === 'GET') {
       const after = Number(url.searchParams.get('after') || 0);
       const threads = Object.fromEntries(Object.entries(s.threads).map(([k, t]) => [k, {...t, log: undefined}]));
-      return json({stream: s.stream.filter(x => x.id > after), threads, settings: s.settings, airOnline: Date.now() - this.seen < 120000, usage: s.usage, seen: s.seenIds || []});
+      // Kamal's desktop Claude chats, published by the relay; sent only when they changed since the page last had them
+      const d = Number(url.searchParams.get('d') || 0) !== (s.deskAt || 0) ? {desk: ((await this.ctx.storage.get('desk')) || []).map(c => ({...c, last: undefined})), deskAt: s.deskAt || 0, jorder: s.jorder || {}} : {};
+      return json({stream: s.stream.filter(x => x.id > after), threads, settings: s.settings, airOnline: Date.now() - this.seen < 120000, usage: s.usage, seen: s.seenIds || [], dseen: s.dseen || {}, ...d});
+    }
+    const dm = p.match(/^\/api\/one\/desktop\/([\w-]+)$/);
+    if (dm) return json({chat: ((await this.ctx.storage.get('desk')) || []).find(c => c.id === dm[1]) || null, turns: (await this.ctx.storage.get('dt:' + dm[1])) || []});
+    if (p === '/api/relay/desktop-turns' && req.method === 'POST') {
+      const {id, turns} = await body();
+      if (!/^local_[\w-]+$/.test(id || '')) return json({error: 'bad id'}, 400);
+      // one key per chat, kept under the 128 KB value limit
+      let t = (Array.isArray(turns) ? turns : []).slice(-60).map(x => ({role: x.role === 'user' ? 'user' : 'claude', text: String(x.text || '').slice(-3000)}));
+      while (t.length > 1 && JSON.stringify(t).length > 100000) t = t.slice(1);
+      await this.ctx.storage.put('dt:' + id, t); return json({ok: true});
+    }
+    // chat notes: the call's always-ready memory of each chat, written by the relay
+    if (p === '/api/relay/note' && req.method === 'POST') {
+      const {id, note} = await body();
+      if (!/^[\w-]+$/.test(id || '') || !note || typeof note !== 'object') return json({error: 'bad note'}, 400);
+      await this.ctx.storage.put('note:' + id, note); return json({ok: true});
+    }
+    // call records: what each voice call sent where, so the next call picks up after it
+    if (p === '/api/one/calls' && req.method === 'POST') {
+      const {at, ended, sent, said} = await body();
+      const calls = (await this.ctx.storage.get('calls')) || [];
+      calls.push({at: Number(at) || Date.now(), ended: Number(ended) || Date.now(), sent: (Array.isArray(sent) ? sent : []).slice(0, 50).map(x => ({id: String(x.id || ''), title: String(x.title || '').slice(0, 120), text: String(x.text || '').slice(0, 4000)})), said: (Array.isArray(said) ? said : []).slice(-200).map(x => ({who: x.who === 'Kamal' ? 'Kamal' : 'Unwall', text: String(x.text || '').slice(0, 2000), cut: !!x.cut}))});
+      await this.ctx.storage.put('calls', calls.slice(-50)); return json({ok: true});
+    }
+    if (p === '/api/one/calls' && req.method === 'GET') return json({calls: (await this.ctx.storage.get('calls')) || []});
+    if (p === '/api/one/notes' && req.method === 'GET') {
+      const all = await this.ctx.storage.list({prefix: 'note:'});
+      return json({notes: Object.fromEntries([...all].map(([k, v]) => [k.slice(5), v]))});
+    }
+    if (p === '/api/relay/desktop' && req.method === 'POST') {
+      const {chats, order, aliases} = await body();
+      s.jorder = {order: (Array.isArray(order) ? order : []).slice(0, 30), aliases: aliases && typeof aliases === 'object' ? aliases : {}};
+      await this.ctx.storage.put('desk', (Array.isArray(chats) ? chats : []).slice(0, 150).map(c => ({...c, last: String(c.last || '').slice(-4000)})));
+      s.deskAt = Date.now(); await this.save(); return json({ok: true});
     }
     if (p === '/api/one' && req.method === 'POST') {
-      const {text, quote, revive, images, cross} = await body();
-      const imgs = (Array.isArray(images) ? images : []).filter(i => typeof i === 'string' && i.startsWith('data:image/') && i.length < 1.8e6).slice(0, 4);
+      const {text, quote, revive, images, cross, desktop} = await body();
+      const imgs = (Array.isArray(images) ? images : []).filter(i => typeof i === 'string' && i.startsWith('data:') && i.length < 1.8e6).slice(0, 4);
       if (typeof text !== 'string' || (!text.trim() && !imgs.length)) return json({error: 'empty message'}, 400);
-      const you = this.push({kind: 'you', text: text.trim(), images: imgs.length, ...(quote && s.threads[quote] ? {thread: quote} : {})});
+      const desk = typeof desktop === 'string' && /^local_[\w-]+$/.test(desktop) ? desktop : null;
+      const you = this.push({kind: 'you', text: text.trim(), images: imgs.length, ...(quote && s.threads[quote] ? {thread: quote} : {}), ...(desk ? {desktop: desk} : {})});
       for (const [i, d] of imgs.entries()) await this.ctx.storage.put(`img:${you.id}:${i}`, d);
-      s.inbox.push({type: 'message', re: you.id, text: text.trim(), quote: quote || null, revive: revive?.cli ? revive : null, images: imgs.length, cross: ['allow', 'deny'].includes(cross) ? cross : null});
+      s.inbox.push({type: 'message', re: you.id, text: text.trim(), quote: quote || null, revive: revive?.cli ? revive : null, images: imgs.length, cross: ['allow', 'deny'].includes(cross) ? cross : null, desktop: desk});
       await this.save(); this.wake();
       return json({ok: true}, 202);
     }
+    // a spoken turn on a call: it goes straight to the Claude brain on the Air as Kamal's own message
+    if (p === '/api/one/voice-turn' && req.method === 'POST') {
+      const {text, fresh} = await body();
+      if (typeof text !== 'string' || !text.trim() || text.length > 20000) return json({error: 'empty'}, 400);
+      s.inbox.push({type: 'voice', re: 'v' + Date.now(), text: text.trim(), fresh: !!fresh});
+      await this.save(); this.wake(); return json({ok: true}, 202);
+    }
     // cards Kamal has dealt with (read, answered, cleared) leave the "for you" strip
     if (p === '/api/one/seen' && req.method === 'POST') {
-      const {ids} = await body();
+      const {ids, desktop} = await body();
       s.seenIds = [...new Set([...(s.seenIds || []), ...(ids || []).map(Number)])].slice(-1000);
+      // a desktop chat counts as read up to the activity Kamal saw
+      if (desktop && typeof desktop === 'object') s.dseen = Object.fromEntries(Object.entries({...(s.dseen || {}), ...desktop}).filter(([, v]) => Number(v)).slice(-300));
       await this.save(); return json({ok: true});
     }
     if (p === '/api/one/settings' && req.method === 'POST') {
@@ -87,7 +219,8 @@ export class Box extends DurableObject {
       const threads = Object.values(s.threads).map(t => ({...t, log: undefined}));
       const imgs = [];
       for (let i = 0; i < (job.images || 0); i++) { const d = await this.ctx.storage.get(`img:${job.re}:${i}`); if (d) imgs.push(d) }
-      return json({...job, imgs, settings: s.settings, threads, recent: s.stream.slice(-12)});
+      const desk = ((await this.ctx.storage.get('desk')) || []).map(c => ({...c, last: undefined}));
+      return json({...job, imgs, settings: s.settings, threads, desk, recent: s.stream.slice(-12)});
     }
     if (p === '/api/relay/usage' && req.method === 'POST') {
       const {thread, tokens, cost} = await body();
@@ -118,7 +251,7 @@ export class Box extends DurableObject {
       const {thread, log} = await body();
       if (!thread?.id) return json({error: 'no thread id'}, 400);
       const t = s.threads[thread.id] = {...(s.threads[thread.id] || {}), ...thread};
-      if (log?.length) t.log = (t.log || []).concat(log).slice(-60);
+      if (log?.length) t.log = (t.log || []).concat(log).slice(-200);
       await this.save(); return json({ok: true});
     }
     return json({error: 'not found'}, 404);
