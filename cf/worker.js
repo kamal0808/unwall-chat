@@ -133,9 +133,9 @@ export class Box extends DurableObject {
     }
     // call records: what each voice call sent where, so the next call picks up after it
     if (p === '/api/one/calls' && req.method === 'POST') {
-      const {at, ended, sent} = await body();
+      const {at, ended, sent, said} = await body();
       const calls = (await this.ctx.storage.get('calls')) || [];
-      calls.push({at: Number(at) || Date.now(), ended: Number(ended) || Date.now(), sent: (Array.isArray(sent) ? sent : []).slice(0, 50).map(x => ({id: String(x.id || ''), title: String(x.title || '').slice(0, 120), text: String(x.text || '').slice(0, 4000)}))});
+      calls.push({at: Number(at) || Date.now(), ended: Number(ended) || Date.now(), sent: (Array.isArray(sent) ? sent : []).slice(0, 50).map(x => ({id: String(x.id || ''), title: String(x.title || '').slice(0, 120), text: String(x.text || '').slice(0, 4000)})), said: (Array.isArray(said) ? said : []).slice(-200).map(x => ({who: x.who === 'Kamal' ? 'Kamal' : 'Unwall', text: String(x.text || '').slice(0, 2000), cut: !!x.cut}))});
       await this.ctx.storage.put('calls', calls.slice(-50)); return json({ok: true});
     }
     if (p === '/api/one/calls' && req.method === 'GET') return json({calls: (await this.ctx.storage.get('calls')) || []});

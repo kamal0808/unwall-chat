@@ -121,7 +121,7 @@ ${ctx || '(not loaded)'}`;
     await loadDone();
     const changed = i => (deskById(i.id)?.active || threads[i.id]?.at || 0) > (done[i.id] || 0) || !done[i.id];
     const list = [...items().filter(changed), ...items().filter(i => !changed(i)).map(i => ({...i, what: '(already briefed on an earlier call; nothing new since) ' + i.what}))];
-    told = new Set(list.map(i => i.id + '|' + i.what)); record = {at: Date.now(), sent: []};
+    told = new Set(list.map(i => i.id + '|' + i.what)); record = {at: Date.now(), sent: [], said: []};
     say('Reading your chats…');
     const memo = await context(list);
     connect(r, instructions(list, memo));
@@ -160,7 +160,7 @@ ${ctx || '(not loaded)'}`;
       if (sc.inputTranscription?.text) { heard += sc.inputTranscription.text; say(`<span class="hint">You:</span> ${esc(heard.slice(-160))}`); window.showLive?.('You', heard) }
       if (sc.outputTranscription?.text) { spoke += sc.outputTranscription.text; say(esc(spoke.slice(-200))); window.showLive?.('Unwall', spoke) }
       if (sc.interrupted) stopPlayback();
-      if (sc.turnComplete || sc.interrupted) { follow(spoke); heard = ''; spoke = '' }
+      if (sc.turnComplete || sc.interrupted) { follow(spoke); if (heard.trim()) record.said?.push({who: 'Kamal', text: heard.trim()}); if (spoke.trim()) record.said?.push({who: 'Unwall', text: spoke.trim(), cut: !!sc.interrupted}); heard = ''; spoke = '' }
       else if (spoke.length > 60 && !followed) { followed = follow(spoke) }
     };
     const mine = ws;
