@@ -3,7 +3,7 @@
 // Uses canvas.html's globals (deskById, threads, queue, projOf, colour, esc, md, say, view, apply) and ui.js (uiRender).
 (() => {
   const css = `
-#vis { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+#vis { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 5; pointer-events: none; }
 #vis .slot { position: absolute; width: var(--w); max-height: var(--h); overflow: auto; pointer-events: auto; background: var(--card); border: 1px solid var(--line);
   border-radius: 18px; box-shadow: 0 18px 50px rgb(0 0 0 / .2); padding: 14px 16px; transition: opacity .45s, transform .55s cubic-bezier(.2,.8,.2,1);
   border-top: 4px solid var(--c, var(--accent)); }
@@ -27,14 +27,16 @@
 #zoomimg { position: fixed; inset: 0; z-index: 20; background: rgb(0 0 0 / .8); display: grid; place-items: center; padding: 24px; cursor: zoom-out; }
 #zoomimg img { max-width: 100%; max-height: 100%; border-radius: 12px; }
 @keyframes visIn { from { opacity: 0; transform: scale(.6) translate(var(--fx), var(--fy)); } }
-body.oncall #world { opacity: .35; filter: blur(2px); transition: opacity .5s, filter .5s; }
+body.oncall #stage > .card, body.oncall #stage > .hub { opacity: .6; }
 body.oncall #stage { transition: transform .8s cubic-bezier(.2,.8,.2,1); }
 body.oncall #says { left: 50% !important; top: auto !important; bottom: 64px; transform: translateX(-50%); max-width: min(980px, 70vw); font: 400 19px/1.45 Georgia, serif; }`;
   document.head.appendChild(Object.assign(document.createElement('style'), {textContent: css}));
-  const box = document.createElement('div'); box.id = 'vis'; document.body.appendChild(box);
+  // the visuals live on the canvas itself (inside #stage, around the mascot at 0,0), so they pan and zoom with the chats
+  const box = document.createElement('div'); box.id = 'vis'; document.getElementById('stage').appendChild(box);
 
-  // slots around the mascot: right side first (reading side), then left; sized from the screen
-  function slots() {
+  // slots around the mascot: right side first (reading side), then left; sized from the screen, in canvas coordinates
+  function slots() { return screenSlots().map(s => ({...s, x: s.x - innerWidth / 2, y: s.y - innerHeight / 2})) }
+  function screenSlots() {
     const vw = innerWidth, vh = innerHeight, cx = vw / 2, cy = vh / 2, gap = 24, r = 90;
     if (vw < 900) return [{x: 12, y: 70, w: vw - 24, h: vh * .42}];
     const w = Math.min(560, (vw / 2 - r - gap * 2) / (vw > 2200 ? 2 : 1)), cols = vw > 2200 ? 2 : 1, h = (vh - 230) / 2 - gap / 2, out = [];
@@ -48,27 +50,41 @@ body.oncall #says { left: 50% !important; top: auto !important; bottom: 64px; tr
     if (shown.length >= S.length) drop(shown[0]);
     const s = S[shown.length] || S[i], el = document.createElement('div');
     el.className = 'slot in' + (opt.page ? ' page' : '');
-    el.style.cssText = `left:${s.x}px;top:${s.y}px;--w:${s.w}px;--h:${s.h}px;--fx:${innerWidth / 2 - s.x - s.w / 2}px;--fy:${innerHeight / 2 - s.y - s.h / 2}px` + (opt.colour ? `;--c:${opt.colour}` : '');
+    el.style.cssText = `left:${s.x}px;top:${s.y}px;--w:${s.w}px;--h:${s.h}px;--fx:${-s.x - s.w / 2}px;--fy:${-s.y - s.h / 2}px` + (opt.colour ? `;--c:${opt.colour}` : '');
     el.innerHTML = html; box.appendChild(el);
     const it = {el, id: opt.id || null, pageId: null};
-    shown.push(it);
+    shown.push(it); requestAnimationFrame(reflow);
     if (opt.page && window.unwallShell?.isShell) { it.pageId = 'p' + Math.random().toString(36).slice(2); requestAnimationFrame(() => { const r = el.querySelector('.hole').getBoundingClientRect(); window.unwallShell.open(it.pageId, opt.page, {x: r.left, y: r.top, width: r.width, height: r.height}) }) }
     return el;
   }
   function drop(it) {
     shown = shown.filter(x => x !== it);
     if (it.pageId) window.unwallShell?.close(it.pageId);
-    it.el.classList.add('out'); setTimeout(() => it.el.remove(), 500);
+    it.el.classList.add('out'); setTimeout(() => { it.el.remove(); reflow() }, 500);
     // the rest slide up into the free slots
     const S = slots(); shown.forEach((x, k) => { const s = S[k]; Object.assign(x.el.style, {left: s.x + 'px', top: s.y + 'px'}); if (x.pageId) requestAnimationFrame(() => { const r = x.el.querySelector('.hole')?.getBoundingClientRect(); if (r) window.unwallShell.move(x.pageId, {x: r.left, y: r.top, width: r.width, height: r.height}) }) });
   }
   function clearAll() { [...shown].forEach(drop) }
 
-  // ---------- making room: the radial chats step back while a call is on ----------
+  // ---------- making room: on a call the chats move out past the visuals, and the canvas centres on the mascot at full size ----------
   let saved = null;
+  // a chat card that sits under a visual slides out along its own line from the mascot until it clears it; the others stay put
+  window.roomFor = (x, y) => {
+    if (!saved || !shown.length || (!x && !y)) return null;
+    const rs = shown.map(({el}) => ({l: el.offsetLeft - 115, r: el.offsetLeft + el.offsetWidth + 115, t: el.offsetTop - 55, b: el.offsetTop + el.offsetHeight + 55}));
+    let k = 1;
+    for (let pass = 0; pass < 4; pass++) for (const q of rs) {
+      const px = x * k, py = y * k;
+      if (px < q.l || px > q.r || py < q.t || py > q.b) continue;
+      const tx = x ? (x > 0 ? q.r : q.l) / x : Infinity, ty = y ? (y > 0 ? q.b : q.t) / y : Infinity;
+      k = Math.max(k, Math.min(tx, ty) * 1.01);
+    }
+    return k > 1 ? {x: x * k, y: y * k} : null;
+  };
+  const reflow = () => { if (saved && typeof draw === 'function') { draw(); setTimeout(draw, 700) } };
   function makeRoom(on) {
-    if (on && !saved && typeof view !== 'undefined') { saved = {...view}; Object.assign(view, {s: view.s * 1.9, x: 0, y: 0, auto: false}); apply() }
-    if (!on && saved) { Object.assign(view, saved); saved = null; apply() }
+    if (on && !saved && typeof view !== 'undefined') { saved = {...view}; Object.assign(view, {s: 1, x: 0, y: 0, auto: false}); draw() }
+    if (!on && saved) { Object.assign(view, saved); saved = null; draw() }
   }
   new MutationObserver(() => { const on = document.body.classList.contains('oncall'); makeRoom(on); if (!on) clearAll() }).observe(document.body, {attributes: true, attributeFilter: ['class']});
 

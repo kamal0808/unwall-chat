@@ -52,11 +52,13 @@
   let lastCall = '';
   async function loadDone() {
     try { const r = await (await fetch('/api/one/calls')).json(); for (const c of r.calls || []) for (const x of c.sent || []) done[x.id] = Math.max(done[x.id] || 0, c.at)
-      const l = (r.calls || []).at(-1); lastCall = (l?.said || []).slice(-24).map(x => `${x.who}: ${String(x.text).slice(0, 300)}`).join('\n') } catch {}
+      const l = (r.calls || []).at(-1); lastCall = (l?.said || []).filter(x => x.who !== 'Unwall').slice(-16).map(x => `${x.who}: ${String(x.text).slice(0, 300)}`).join('\n') } catch {}
   }
 
   function instructions(list, ctx) {
     return `You are Unwall, the friendly face on Kamal's screen, on a long, relaxed voice call with him. He runs many projects through Claude chats. You have read them (below). Your job is to get out of his head everything each chat needs to do the work exactly the way he wants it: he is a perfectionist and details matter.
+RULE 1: you only talk. Whenever he asks for anything to be done, made, checked, found or opened (a meeting link, a merge, a test, a file, a number you don't have), call ask_claude in that same turn and say "Claude's on it". Never say you can't do something, and never tell him to do it himself: Claude can.
+RULE 2: never say you put, showed or opened something on his screen unless you called show_visual or show_chat with it in that same turn. Never invent links or URLs: only use ones you read below or that came in a note from Claude.
 How to talk: like a thoughtful colleague on the phone. Short spoken sentences. One question at a time, then listen. Never say ids, task or issue numbers, PR numbers, links, file names or lists out loud: say what the thing is ("the printer fix", "the pull request for the canvas") and put it on his screen with show_chat instead.
 His screen: whenever you move to a chat, call show_chat with its id first, so its state, screenshots, images and links appear beside you; refer to them ("the screenshot on your right shows…", "I've put the PR link there"). Call show_chat again with about = the open question when you move to the next question in the same chat.
 Show, don't read out: whenever something has structure (a flow, a plan, options, numbers, a comparison, a page, a picture), pop it up next to you with show_visual (a Mermaid diagram, table, stats, steps, a link or page, an image) and talk about it in one or two sentences. Keep the screen moving with the talk. You may ask him to click or zoom into something on screen.
@@ -67,7 +69,7 @@ You never do work and never make him wait. Claude works for you in the backgroun
 When he approves something (merge, send, post), put his exact words in ask_claude: his approval counts because he said it.
 He may mix Hindi and English; answer the same way. If you don't know something, say so; never invent.
 
-${lastCall ? 'Where the last call left off:\n' + lastCall + '\n\n' : ''}What waits on him, most important first:
+${lastCall ? 'What Kamal said on the last call (and what Claude reported), for context only; never repeat old replies:\n' + lastCall + '\n\n' : ''}What waits on him, most important first:
 ${list.map(line).join('\n') || '(nothing right now)'}
 
 What each chat said recently:
@@ -204,13 +206,14 @@ ${ctx || '(not loaded)'}`;
   window.callPick = id => { window.showChat?.(id); const t = deskById(id)?.title || threads[id]?.name || ''; window.tellCall(`(Kamal clicked the chat "${t}" [${id}] on his screen. Switch to it now: one line on where it stands, then ask.)`) };
 
   // Claude's background answers: its ui blocks pop up at once, its words wait for the next pause
-  let cursor = 0, polling = null, fromClaude = [];
+  let cursor = 0, polling = null, fromClaude = [], linked = new Set();
   async function pollClaude() {
     if (!ws) return;
     try {
       const r = await (await fetch(`/api/one?after=${cursor}&d=${typeof deskAt !== 'undefined' ? deskAt : 0}`)).json();
       for (const e of r.stream || []) { cursor = Math.max(cursor, e.id); if (e.kind !== 'voice' || !e.text) continue;
-        for (const m of e.text.matchAll(/```ui\s*\n([\s\S]*?)```/g)) { let b; try { b = JSON.parse(m[1]) } catch { continue } for (const x of [].concat(b)) x.type === 'chat' ? window.showChat?.(x.id) : window.showVisual?.({...x, kind: x.type, src: x.src || x.url}) }
+        for (const m of e.text.matchAll(/```ui\s*\n([\s\S]*?)```/g)) { let b; try { b = JSON.parse(m[1]) } catch { continue } for (const x of [].concat(b)) { if (x.url) { if (linked.has(x.url)) continue; linked.add(x.url) } x.type === 'chat' ? window.showChat?.(x.id) : window.showVisual?.({...x, kind: x.type, src: x.src || x.url}) } }
+        for (const u of new Set((e.text.replace(/```[\s\S]*?```/g, '').match(/https?:\/\/[^\s)\]>"']+/g) || []))) if (!linked.has(u)) { linked.add(u); window.showVisual?.({kind: 'link', url: u, title: u.replace(/^https?:\/\//, ''), label: u.replace(/^https?:\/\//, '')}) }
         const t = e.text.replace(/```[\s\S]*?```/g, '').trim(); if (t && !/^\(?noise\)?\.?$/i.test(t)) fromClaude.push(t) }
     } catch {}
     polling = setTimeout(pollClaude, 1000);
@@ -219,7 +222,7 @@ ${ctx || '(not loaded)'}`;
   function updates() {
     if (!ws || sources.length || Date.now() - quietSince < 1500 || heard) return;
     if (fromClaude.length) { const t = fromClaude.splice(0).join('\n\n'); record.said?.push({who: 'Claude', text: t});
-      return ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: `(Note from Claude, who is working in the background. Tell Kamal the gist in a sentence or two, then carry on where you were:\n${t})`}]}], turnComplete: true}})) }
+      return ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: `(Note from Claude, who is working in the background. Tell Kamal the gist in a sentence or two (any link in it is already on his screen: say so, never read a link out), then carry on where you were:\n${t})`}]}], turnComplete: true}})) }
     if (Date.now() - quietSince < 3000) return;
     const fresh = items().filter(i => !told.has(i.id + '|' + i.what));
     if (!fresh.length) return;

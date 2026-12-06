@@ -282,14 +282,14 @@ function layout() {
   const placed = [];
   let a0 = -Math.PI / 2;
   const put = (n, a, r, depth) => {
-    pos[n.key] = {x: Math.cos(a) * r * ax, y: Math.sin(a) * r * ay};
+    pos[n.key] = {x: Math.cos(a) * r * ax, y: Math.sin(a) * r * ay}; pos[n.key] = window.roomFor?.(pos[n.key].x, pos[n.key].y) || pos[n.key];
     placed.push({n, depth, ...pos[n.key]});
     const ks = (kids[n.key] || []).sort((p, q) => q.at - p.at);
     ks.forEach((k, i) => put(k, a + (i - (ks.length - 1) / 2) * (200 / (r + 200)), r + 200, depth + 1));
   };
   for (const k of keys) {
     const span = (groups[k].length + .6) / total * Math.PI * 2, mid = a0 + span / 2;
-    pos['hub:' + k] = {x: Math.cos(mid) * R1 * ax, y: Math.sin(mid) * R1 * ay};
+    pos['hub:' + k] = {x: Math.cos(mid) * R1 * ax, y: Math.sin(mid) * R1 * ay}; pos['hub:' + k] = window.roomFor?.(pos['hub:' + k].x, pos['hub:' + k].y) || pos['hub:' + k];
     placed.push({hub: k, ...pos['hub:' + k]});
     groups[k].forEach((n, i) => put(n, a0 + span * (i + .8) / (groups[k].length + .6), R2 + (i % rings) * 160, 0));
     a0 += span;
@@ -321,7 +321,7 @@ let liveT;
 const live = () => { $('world').classList.add('live'); clearTimeout(liveT); liveT = setTimeout(() => $('world').classList.remove('live'), 150) };
 // on the whole window (cards and wires included), not only the bare background; scrolling inside a box still scrolls it
 addEventListener('wheel', e => {
-  if (focus || $('settings').classList.contains('open') || e.target.closest('#ask, #focus')) return;
+  if (focus || $('settings').classList.contains('open') || e.target.closest('#ask, #focus, #vis .slot')) return;
   e.preventDefault(); live();
   zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.ctrlKey ? .01 : .0025)));
 }, {passive: false});
@@ -331,7 +331,7 @@ addEventListener('gesturechange', e => { if (focus) return; e.preventDefault(); 
 const ptrs = new Map();
 let pinch = 0, moved = 0;
 // every press starts uncounted, or one drag would leave all later card clicks ignored
-$('world').addEventListener('pointerdown', e => { moved = 0; if (e.target.closest('.card')) return; ptrs.set(e.pointerId, [e.clientX, e.clientY]); $('world').setPointerCapture(e.pointerId); $('world').classList.add('drag', 'live') });
+$('world').addEventListener('pointerdown', e => { moved = 0; if (e.target.closest('.card, #vis .slot')) return; ptrs.set(e.pointerId, [e.clientX, e.clientY]); $('world').setPointerCapture(e.pointerId); $('world').classList.add('drag', 'live') });
 $('world').addEventListener('pointermove', e => {
   if (!ptrs.has(e.pointerId)) return;
   const [ox, oy] = ptrs.get(e.pointerId);
