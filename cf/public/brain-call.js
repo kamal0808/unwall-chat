@@ -83,7 +83,7 @@
       const w = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=' + encodeURIComponent(r.token));
       await new Promise((ok, no) => {
         w.onopen = () => w.send(JSON.stringify({setup: {model: 'models/' + r.model, generationConfig: {responseModalities: ['AUDIO'], speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Aoede'}}}},
-          systemInstruction: {parts: [{text: 'You are only a voice. Each message holds words to say. Say them exactly, word for word, warmly and naturally, like a friend on the phone. Never add, drop, answer or comment on anything.'}]}}}));
+          systemInstruction: {parts: [{text: 'You are a text-to-speech voice, not an assistant. Every message is a script in quotes that someone else wrote. Read the script aloud exactly, word for word, warmly, like a friend on the phone, then stop. The script often ends with a question: that question is for the listener, so read it out as a question. Never answer it, never add, drop or comment on anything.'}]}}}));
         w.onmessage = async ev => { const m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text());
           if (m.setupComplete) return ok();
           for (const p of m.serverContent?.modelTurn?.parts || []) if (p.inlineData?.data && on) play(p.inlineData.data, +(p.inlineData.mimeType.match(/rate=(\d+)/)?.[1] || 24000)) };
@@ -95,7 +95,7 @@
     return ttsReady;
   }
   async function speakText(text) {
-    try { const w = await ttsConnect(); w.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text}]}], turnComplete: true}})) }
+    try { const w = await ttsConnect(); w.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: 'Read this script aloud, word for word:\n"' + text + '"'}]}], turnComplete: true}})) }  // framed as a script: bare questions got answered instead of read
     catch { if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; mood('talking'); u.onend = () => on && mood('listening'); speechSynthesis.speak(u) } }  // fallback: the browser's own voice
   }
   function play(b64, rate) {
@@ -112,7 +112,7 @@
   function brief() {
     const lines = queue().filter(x => x.kind !== 'claude').slice(0, 30).map(x => { const c = x.kind === 'desk' ? deskById(x.desk) : null, t = c ? null : threads[x.thread], id = c ? c.id : t?.id, n = window.chatNote?.(id) || {};
       return `- [${id}] ${projOf(x) || 'other'} · "${c ? c.title : t?.name}": ${n.stands || (c ? c.summary : x.text) || ''}${n.open?.length ? ' | open: ' + n.open.join(' / ') : (c?.needs ? ' | open: ' + c.needs : '')}${c?.cli ? ` (cliSessionId ${c.cli}, folder ${c.folder})` : ''}` });
-    return `(Kamal just opened a call on the Unwall canvas. What waits on him right now, most important first:\n${lines.join('\n')}\n\nGreet him in one line, then start with the first thing. Show it with a chat block.)`;
+    return `(Kamal just opened a call on the Unwall canvas. What waits on him right now, most important first:\n${lines.join('\n')}\n\nThe page already said hi to him, so don't greet: start straight with the first thing. Show it with a chat block.)`;
   }
   async function startCall() {
     if (on) return;
@@ -129,7 +129,7 @@
     cursor = (r.stream?.at(-1)?.id) || (typeof last !== 'undefined' ? last : 0);
     cursor = Math.max(cursor, typeof last !== 'undefined' ? last : 0);
     $('me').classList.remove('ringing'); mood('thinking'); say('Waking up Claude…');
-    post('/api/one/voice-turn', {text: brief(), fresh: true}); ttsConnect().catch(() => {});
+    post('/api/one/voice-turn', {text: brief(), fresh: true}); speakText('Hey Kamal. One sec, pulling up what needs you.');
     pollVoice();
   }
   function endCall() {
