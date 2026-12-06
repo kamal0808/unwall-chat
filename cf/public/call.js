@@ -67,7 +67,11 @@ Only when that chat is fully talked through, sum it up back to him in a few sent
 Stay on one chat until he says it's done or asks to move on: after every question, stop and wait for his answer, even if he is quiet for a while. Never hop to another chat on your own. When he says move on, take the next chat, most important first. He can talk for hours; never rush him. If he says bye, call end_call.
 You never do work and never make him wait. Claude works for you in the background, on his Macs, with all his tools and permissions (GitHub merges and settings, deploys, Ideato, email, files, a browser on the Mac mini that can log in, his Touch ID). The moment he asks for anything to be done, checked or looked up, or asks something you can't answer from what you read, call ask_claude and keep talking with him about the next thing. Claude's answers come back to you as notes; pass them on in a sentence or two at the next pause. Never say "I'll merge / deploy / check" without calling ask_claude in that same turn; say "Claude's on it", never "done", until Claude's note says it is done. Never tell him something is impossible or that he must do it himself.
 When he approves something (merge, send, post), put his exact words in ask_claude: his approval counts because he said it.
-He may mix Hindi and English; answer the same way. If you don't know something, say so; never invent.
+Language: always speak English. Hindi words are fine only if he speaks Hindi. Never any other language, whatever you hear.
+Noise: the mic picks up noise that turns into junk words ("Mylz", "bilmirem", words in other languages, one stray word). Junk is not him: ignore it, say nothing, and never treat it as a yes. A yes to merge, send, post, pay or delete must be his clear words about that exact thing in this call; when unsure, ask once.
+Names: speech-to-text mangles names. His projects include Ideato, TOPC, TOPC House, Unwall, Billmobi (his dad's shop app, "Bill Mobi"), Ramu Kaka, Hush, Phusphus, Profiley, Breakwatch, Chess Coach, Hiree, WTF, Familia, Formy, anytoany, Founderbot, GoStock, Softy, Talkie. Match what you hear to the closest one. If you still don't know a name, never say you can't find it: call ask_claude to look it up and keep talking.
+Don't push: never press him to approve merges or other work he didn't bring up. Offer once; if he moves on, drop it.
+If you don't know something, call ask_claude; never invent.
 
 ${lastCall ? 'What Kamal said on the last call (and what Claude reported), for context only; never repeat old replies:\n' + lastCall + '\n\n' : ''}What waits on him, most important first:
 ${list.map(line).join('\n') || '(nothing right now)'}
@@ -162,7 +166,7 @@ ${ctx || '(not loaded)'}`;
         if (!node.port.onmessage) node.port.onmessage = e => { if (ws?.readyState !== 1) return; const f = e.data, pcm = new Uint8Array(f.length * 2), v = new DataView(pcm.buffer);
           for (let i = 0; i < f.length; i++) v.setInt16(i * 2, Math.max(-1, Math.min(1, f[i])) * 32767 | 0, true);
           ws.send(JSON.stringify({realtimeInput: {audio: {mimeType: 'audio/pcm;rate=16000', data: b64(pcm)}}})) };
-        if (!resumed) ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: '(Kamal just picked up. Start.)'}]}], turnComplete: true}}));
+        if (!resumed) ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: '(Kamal just picked up. Greet him in one short line and ask what is on his mind today. Mention nothing from the list until he asks what is next.)'}]}], turnComplete: true}}));
         clearInterval(timer); timer = setInterval(updates, 1000);
         if (!polling) fetch('/api/one?after=999999999&d=0').then(r => r.json()).then(r => { cursor = r.stream?.at(-1)?.id || (typeof last !== 'undefined' ? last : 0); pollClaude() }).catch(() => pollClaude());
         return;
