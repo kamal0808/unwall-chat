@@ -13,16 +13,27 @@
   let on = false, ctx, mic, node, cursor = 0, polling = null, playing = [], playhead = 0;
   let speech = [], speaking = false, silentMs = 0, noise = 0.004, heardMs = 0, loudMs = 0;
   window.callOn = () => on;
+  window.callTalking = () => on && talking();
+  window.callHush = () => { stopPlayback(); window.speechSynthesis?.cancel(); mood('listening') };
 
   // ---------- hearing: a simple voice detector cuts his speech into turns, Whisper writes them down ----------
+  // half-duplex: while it talks (and a moment after) the mic is ignored, so its own voice from the speakers is never heard as him; tap the face to cut it off
+  const talking = () => playing.length > 0 || (ctx && playhead > ctx.currentTime - 0.7) || window.speechSynthesis?.speaking;
   function frame(f) {
+    if (talking()) { speaking = false; speech = []; silentMs = 0; return }
     let e = 0; for (const x of f) e += x * x; const rms = Math.sqrt(e / f.length);
     if (!speaking) noise = noise * .98 + rms * .02;
-    const talkingNow = playing.length > 0 || window.speechSynthesis?.speaking;
-    const loud = rms > (talkingNow ? Math.max(0.07, noise * 8) : Math.max(0.012, noise * 3));  // its own voice from the speakers must not cut it off
-    if (loud) { loudMs += 20; if (!speaking && (!talkingNow || loudMs >= 300)) { speaking = true; speech = []; heardMs = 0; if (talkingNow) { stopPlayback(); speechSynthesis?.cancel() } } silentMs = 0 } else loudMs = 0;
-    if (speaking) { speech.push(f); heardMs += 20; if (!loud) silentMs += 20;
-      if (silentMs > 850) { speaking = false; if (heardMs - silentMs > 350) turn(speech); speech = [] } }
+    const loud = rms > Math.max(0.015, noise * 3);
+    if (loud && !speaking) { speaking = true; speech = []; heardMs = 0; loudMs = 0 }
+    if (speaking) { speech.push(f); heardMs += 20; if (loud) { loudMs += 20; silentMs = 0 } else silentMs += 20;
+      if (silentMs > 900) { speaking = false; if (loudMs >= 400) turn(speech); speech = [] } }
+  }
+  // Whisper invents words from noise ("Bye bye", "Outro", "Thank you", other scripts); drop those instead of sending them to Claude
+  function noiseText(t) {
+    const w = t.toLowerCase().match(/[\p{L}']+/gu) || [];
+    if (!w.length || /[\u0400-\u04FF\u0600-\u06FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(t)) return true;
+    if (w.length >= 2 && new Set(w).size / w.length <= 0.5) return true;
+    return /^(thank you|thanks|thanks for watching|you|bye|bye bye|outro|music|okay bye|subscribe|\.+)$/i.test(w.join(' '));
   }
   function wav(frames) {
     const n = frames.reduce((a, f) => a + f.length, 0), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
@@ -36,7 +47,7 @@
     const hint = encodeURIComponent(Object.values(threads).map(t => t.name).concat(desk.map(c => c.title)).join(', ').slice(0, 500));
     const r = await (await fetch('/api/one/hear?hint=' + hint, {method: 'POST', body: wav(frames)})).json().catch(() => ({}));
     const text = (r.text || '').trim();
-    if (!text || /^(thank you\.?|you|\.+)$/i.test(text)) return;  // Whisper's usual guesses on silence
+    if (!text || noiseText(text)) return;
     say(`<span class="hint">You:</span> ${esc(text)}`); mood('thinking');
     post('/api/one/voice-turn', {text});
   }
@@ -59,7 +70,7 @@
       for (const b of [].concat(blocks)) b.type === 'chat' ? window.showChat?.(b.id) : window.showVisual?.({...b, kind: b.type, src: b.src || b.url});
     }
     const spoken = text.replace(/```[\s\S]*?```/g, '').replace(/[*_`#>|]/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').trim();
-    if (spoken) { say(esc(spoken)); speakText(spoken) }
+    if (spoken && !/^\(?noise\)?\.?$/i.test(spoken)) { say(esc(spoken)); speakText(spoken) }
   }
 
   // ---------- speaking: a Gemini Live session used only as a voice; it reads Claude's words, it never thinks ----------

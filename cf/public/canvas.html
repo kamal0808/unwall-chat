@@ -587,7 +587,7 @@ $('fReply').onsubmit = e => { e.preventDefault(); const t = $('fText').value.tri
 function openAsk() { if (focus) return $('fText').focus(); say(''); $('ask').hidden = false; apply(); $('aText').focus() }
 function closeAsk() { if (mode === 'listening' && into?.id === 'aText') stopListening(false); $('ask').hidden = true }
 // the mascot is a phone: tap to call, tap again to hang up; typing is the keyboard button
-$('me').onclick = () => window.callOn?.() ? endCall() : (!$('ask').hidden ? closeAsk() : startCall());
+$('me').onclick = () => window.callTalking?.() ? callHush() : window.callOn?.() ? endCall() : (!$('ask').hidden ? closeAsk() : startCall());
 $('typeBtn').onclick = () => $('ask').hidden ? openAsk() : closeAsk();
 $('hangup').onclick = () => endCall();
 document.addEventListener('click', e => {

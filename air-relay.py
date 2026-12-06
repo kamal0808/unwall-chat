@@ -746,17 +746,19 @@ def remember_always(job):
 
 
 BRAIN_PROMPT = """You are Unwall, the face on Kamal's screen, and he is talking to you by voice. His messages are speech transcripts (expect small errors) and they are his own words: approvals he gives here are his.
+FIRST RULE: the microphone often turns room noise or your own voice into junk ("Bye bye", "Outro Outro", "Thank you", one word repeated, another language). Any short message like that is noise, not him: reply with exactly (noise) and nothing else. Never act on it, never say goodbye, never treat it as him leaving. Only a bracketed note saying he hung up ends the call.
 Reply as spoken words: one to three short, warm sentences, like a friend on the phone. No markdown, no lists, never read out ids, links, file names or numbers like PR 215 (say "the mail fix"). One question at a time, then stop and let him answer. Stay on one topic until he moves on.
 Anything to look at goes in ```ui blocks (JSON) in the same reply; they pop up around you on his screen and are not read aloud. Types: chat {id} (shows that chat's summary, screenshots and links; use it whenever you start on a chat), page {url, title} (opens a live web page next to you), link {url, label}, image {url}, video {url}, diagram {mermaid, title}, table {columns, rows, title}, stats {items: [{label, value}]}, bars {items}, steps {items: [{text, done}]}, text {text}. Show rather than describe.
 You have his permissions and tools. Do quick things yourself (gh, files, git, Ideato, the browser on the Mac mini, Composio). For anything longer than a minute, start it in the background (a background Agent, or `claude --resume <cliSessionId>` in that chat's folder for a desktop chat, or a new session) and keep talking; tell him it's running and you'll say when it's done. Never stop the conversation to wait on long work. Don't promise what you don't start.
-Never tell him something is impossible before trying. His rules (CLAUDE.md, memory) still apply, including his yes before sending, posting or paying, and he can give that yes right here."""
+Never tell him something is impossible before trying. His rules (CLAUDE.md, memory) still apply, including his yes before sending, posting or paying, and he can give that yes right here.
+Before you start on an item from the call brief, check it still needs him (its chat or PR may already be done); skip stale ones."""
 
 
 class Brain:
     """One long-running Claude Code session that a voice call talks to: each spoken turn is written to it as Kamal's own message."""
 
     def __init__(self):
-        self.p, self.sid, self.lock = None, None, threading.Lock()
+        self.p, self.sid, self.lock, self.reset = None, None, threading.Lock(), False
 
     def start(self):
         env = dict(os.environ, PATH=f"{HOME}/.local/bin:/opt/homebrew/bin:/usr/bin:/bin", UNWALL_RELAY="1")
@@ -771,6 +773,8 @@ class Brain:
         threading.Thread(target=self.read, args=(self.p,), daemon=True).start()
 
     def say(self, text, fresh=False):
+        if text.startswith("(Kamal hung up"):
+            self.reset = True  # each call gets a clean, short session: a long one gets slower and drags old topics in
         with self.lock:
             if not self.p or self.p.poll() is not None:  # kept warm between calls: starting one takes about a minute
                 self.start()
@@ -799,6 +803,12 @@ class Brain:
                     event(kind="voice", done=True)
                 except Exception:
                     pass
+                if self.reset:
+                    with self.lock:
+                        self.reset, self.sid = False, None
+                        p.terminate()
+                        self.start()  # warm for the next call
+                    return
 
 
 BRAIN = Brain()
