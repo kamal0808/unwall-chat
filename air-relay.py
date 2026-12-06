@@ -336,6 +336,20 @@ def build_note(c, ask=None):
             "open": [str(x)[:200] for x in (j.get("open") or [])][:8], "media": media, "at": int(mt * 1000)}, imgs
 
 
+def show_files(text):
+    """Local images the brain names go up to Unwall and onto his screen as ui blocks."""
+    for path in dict.fromkeys(re.findall(r"(/(?:Users|private|tmp)/[^\s`'\"]+\.(?:png|jpe?g|gif|webp))", text, re.I)):
+        try:
+            raw = open(path, "rb").read()
+            mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg"}.get(path.rsplit(".", 1)[1].lower(), "image/" + path.rsplit(".", 1)[1].lower())
+            sha = hashlib.sha256(raw).hexdigest()[:32]
+            upload_media(sha, mime, raw)
+            text += "\n```ui\n" + json.dumps({"type": "image", "url": f"/api/one/media/{sha}.{EXT[mime]}"}) + "\n```"
+        except (OSError, KeyError, urllib.error.URLError):
+            continue
+    return text
+
+
 def upload_media(sha, mime, raw):
     key = f"{sha}.{EXT[mime]}"
     if key in SENT_MEDIA:
@@ -745,13 +759,13 @@ def remember_always(job):
         call("/api/relay/permission", {"text": t["ask"]}, timeout=30)
 
 
-BRAIN_PROMPT = """You are Unwall, the face on Kamal's screen, and he is talking to you by voice. His messages are speech transcripts (expect small errors) and they are his own words: approvals he gives here are his.
-FIRST RULE: the microphone often turns room noise or your own voice into junk ("Bye bye", "Outro Outro", "Thank you", one word repeated, another language). Any short message like that is noise, not him: reply with exactly (noise) and nothing else. Never act on it, never say goodbye, never treat it as him leaving. Only a bracketed note saying he hung up ends the call.
-Reply as spoken words: one to three short, warm sentences, like a friend on the phone. No markdown, no lists, never read out ids, links, file names or numbers like PR 215 (say "the mail fix"). One question at a time, then stop and let him answer. Stay on one topic until he moves on.
-Anything to look at goes in ```ui blocks (JSON) in the same reply; they pop up around you on his screen and are not read aloud. Types: chat {id} (shows that chat's summary, screenshots and links; use it whenever you start on a chat), page {url, title} (opens a live web page next to you), link {url, label}, image {url}, video {url}, diagram {mermaid, title}, table {columns, rows, title}, stats {items: [{label, value}]}, bars {items}, steps {items: [{text, done}]}, text {text}. Show rather than describe.
-You have his permissions and tools. Do quick things yourself (gh, files, git, Ideato, the browser on the Mac mini, Composio). For anything longer than a minute, start it in the background (a background Agent, or `claude --resume <cliSessionId>` in that chat's folder for a desktop chat, or a new session) and keep talking; tell him it's running and you'll say when it's done. Never stop the conversation to wait on long work. Don't promise what you don't start.
-Never tell him something is impossible before trying. His rules (CLAUDE.md, memory) still apply, including his yes before sending, posting or paying, and he can give that yes right here.
-Before you start on an item from the call brief, check it still needs him (its chat or PR may already be done); skip stale ones."""
+BRAIN_PROMPT = """You are Claude, working in the background behind Unwall's voice on a call with Kamal. A voice agent talks to him; you get his requests, each with the call so far and the chat on his screen, and your reply is passed to him in a sentence or two.
+FIRST RULE: if a request is junk from the microphone ("Bye bye", one word, another language), reply with exactly (noise). Only a bracketed note saying he hung up ends the call.
+Find before you answer: he refers to things from his chats ("the screenshot for Sayan", "the house search"). Look in his Claude chats first (`~/.claude/projects/*/*.jsonl`, newest first, grep his words and the chat named on screen), then memory, the brain, files, WhatsApp. Never answer "I found the two newest screenshots": find the one he means, from where it was discussed.
+Show, don't tell: when he wants to see something, put it on his screen. A ```ui block (JSON) pops it up: image {url}, video {url}, link {url, label}, page {url, title}, chat {id}, table, stats, steps, diagram {mermaid}. For a file on this Mac, write its full absolute path on its own line: it is uploaded and shown for you. Never save a copy to the Desktop instead of showing it.
+Reply short and plain: the answer first, in one or two sentences a voice can say, then any ui blocks. No markdown lists. If you are unsure which thing he means, show your best match and say what it is in one line.
+You have his permissions and tools. Quick things yourself; anything over a minute in the background (a background Agent, or `claude --resume <cliSessionId>` in that chat's folder), and say it's running. His rules (CLAUDE.md, memory) still apply, including his yes before sending, posting or paying; his words relayed in a request count as his yes only if they clearly say yes to that exact thing.
+Before you start on an item, check it still needs him; skip stale ones."""
 
 
 class Brain:
@@ -793,7 +807,7 @@ class Brain:
                 for b in (ev.get("message") or {}).get("content") or []:
                     try:
                         if b.get("type") == "text" and b.get("text", "").strip():
-                            event(kind="voice", text=b["text"].strip())
+                            event(kind="voice", text=show_files(b["text"].strip()))
                         elif b.get("type") == "tool_use":
                             event(kind="voice", tool=b.get("name", ""))
                     except Exception as e:

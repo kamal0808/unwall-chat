@@ -48,7 +48,7 @@
         (got[k] ? `\nRecent:\n${got[k]}` : '') }).join('\n\n');
   }
   // where the last calls stopped: chats already briefed go last unless they moved since
-  let done = {};
+  let done = {}, onChat = null;
   let lastCall = '';
   async function loadDone() {
     try { const r = await (await fetch('/api/one/calls')).json(); for (const c of r.calls || []) for (const x of c.sent || []) done[x.id] = Math.max(done[x.id] || 0, c.at)
@@ -70,6 +70,8 @@ When he approves something (merge, send, post), put his exact words in ask_claud
 Language: always speak English. Hindi words are fine only if he speaks Hindi. Never any other language, whatever you hear.
 Noise: the mic picks up noise that turns into junk words ("Mylz", "bilmirem", words in other languages, one stray word). Junk is not him: ignore it, say nothing, and never treat it as a yes. A yes to merge, send, post, pay or delete must be his clear words about that exact thing in this call; when unsure, ask once.
 Names: speech-to-text mangles names. His projects include Ideato, TOPC, TOPC House, Unwall, Billmobi (his dad's shop app, "Bill Mobi"), Ramu Kaka, Hush, Phusphus, Profiley, Breakwatch, Chess Coach, Hiree, WTF, Familia, Formy, anytoany, Founderbot, GoStock, Softy, Talkie. Match what you hear to the closest one. If you still don't know a name, never say you can't find it: call ask_claude to look it up and keep talking.
+What's next: name only the single top item in one line and ask if that's it. If he says it isn't a priority, ask what is and go with that; never list more blocked items, and never invent priorities he didn't say. "The house", "flat" or "space search" means the chat about finding a space or flat.
+Showing: when he asks to see something (a screenshot, recording, page), first call show_chat for the chat it is in; if it's not there, ask_claude to find it and put it on his screen. Never say it's on screen until it is.
 Don't push: never press him to approve merges or other work he didn't bring up. Offer once; if he moves on, drop it.
 If you don't know something, call ask_claude; never invent.
 
@@ -117,9 +119,9 @@ ${ctx || '(not loaded)'}`;
     }
     else if (fc.name === 'draw_diagram') response = window.drawDiagram?.(a) ? {ok: true} : {ok: false, error: 'no board here'};
     else if (fc.name === 'show_visual') response = window.showVisual ? await window.showVisual({...a, items: (a.items || []).map(x => x.value !== undefined && !isNaN(+x.value) ? {...x, value: +x.value} : x)}) : {ok: false, error: 'no screen here'};
-    else if (fc.name === 'show_chat') response = (await window.showChat?.(a.id, a.about)) ? {ok: true, shown: window.chatNote?.(a.id) || null} : {ok: false, error: 'unknown chat id'};
+    else if (fc.name === 'show_chat') response = (onChat = a.id, 0) || (await window.showChat?.(a.id, a.about)) ? {ok: true, shown: window.chatNote?.(a.id) || null} : {ok: false, error: 'unknown chat id'};
     else if (fc.name === 'new_task') { if (String(a.instruction || '').trim().split(/\s+/).length < 6) response = {ok: false, error: 'Say what to do in full.'}; else { send(a.instruction); record.sent.push({id: 'new', title: 'New task', text: a.instruction}); window.showVisual?.({kind: 'text', title: 'Sent as a new task', text: a.instruction}) } }
-    else if (fc.name === 'ask_claude') { if (String(a.request || '').trim().split(/\s+/).length < 4) response = {ok: false, error: 'Say what he wants in full.'}; else { post('/api/one/voice-turn', {text: a.request}); record.sent.push({id: 'claude', title: 'Asked Claude', text: a.request}); window.showVisual?.({kind: 'text', title: "Claude's on it", text: a.request}); response = {ok: true, started: true, note: "Claude is working on it in the background. Keep talking; its answer arrives as a note."} } }
+    else if (fc.name === 'ask_claude') { if (String(a.request || '').trim().split(/\s+/).length < 4) response = {ok: false, error: 'Say what he wants in full.'}; else { post('/api/one/voice-turn', {text: a.request + (onChat ? `\n\n(The chat on screen: [${onChat}] ${deskById(onChat)?.title || threads[onChat]?.name || ''})` : '') + '\n\n(The call so far, for context:\n' + (record.said || []).slice(-14).map(x => `${x.who}: ${String(x.text).slice(0, 300)}`).join('\n') + ')'}); record.sent.push({id: 'claude', title: 'Asked Claude', text: a.request}); window.showVisual?.({kind: 'text', title: "Claude's on it", text: a.request}); response = {ok: true, started: true, note: "Claude is working on it in the background. Keep talking; its answer arrives as a note."} } }
     else if (fc.name === 'read_chat') response = known ? {history: (await turnsOf(a.id, 30)).slice(-14000)} : {error: 'unknown chat id'};
     else if (fc.name === 'open_chat') { const x = queue().find(x => x.desk === a.id || x.thread === a.id); if (x) jump(x); else response = {ok: false, error: 'not found'} }
     else if (fc.name === 'end_call') setTimeout(() => endCall(), 1500);
