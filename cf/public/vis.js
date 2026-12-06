@@ -20,7 +20,7 @@
 #vis .q.now { outline: 2px solid var(--accent); }
 #vis .shot { display: block; width: 100%; border-radius: 10px; cursor: zoom-in; }
 #vis .lk { display: block; text-decoration: none; color: inherit; }
-#vis .lk .im { aspect-ratio: 1.91 / 1; border-radius: 10px; background: var(--bubble) center/cover; margin-bottom: 8px; }
+#vis .lk .im { height: 110px; border-radius: 10px; background: var(--bubble) center/cover; margin-bottom: 8px; }
 #vis .lk b { display: block; font-size: 15px; } #vis .lk p { margin: 2px 0; font-size: 13px; color: var(--muted); } #vis .lk small { color: var(--accent); }
 #vis .mermaid svg { max-width: 100%; height: auto; }
 #vis .sent { border: 1.5px solid var(--ok); border-radius: 10px; padding: 8px 10px; font-size: 13px; margin-top: 8px; white-space: pre-wrap; }
@@ -52,7 +52,7 @@ body.oncall #says { left: 50% !important; top: auto !important; bottom: 64px; tr
     el.className = 'slot in' + (opt.page ? ' page' : '');
     el.style.cssText = `left:${s.x}px;top:${s.y}px;--w:${s.w}px;--h:${s.h}px;--fx:${-s.x - s.w / 2}px;--fy:${-s.y - s.h / 2}px` + (opt.colour ? `;--c:${opt.colour}` : '');
     el.innerHTML = html; box.appendChild(el);
-    const it = {el, id: opt.id || null, pageId: null};
+    const it = {el, id: opt.id || null, pageId: null, url: opt.url || opt.page || null};
     shown.push(it); requestAnimationFrame(reflow);
     if (opt.page && window.unwallShell?.isShell) { it.pageId = 'p' + Math.random().toString(36).slice(2); requestAnimationFrame(() => { const r = el.querySelector('.hole').getBoundingClientRect(); window.unwallShell.open(it.pageId, opt.page, {x: r.left, y: r.top, width: r.width, height: r.height}) }) }
     return el;
@@ -101,10 +101,12 @@ body.oncall #says { left: 50% !important; top: auto !important; bottom: 64px; tr
     switch (v.kind) {
       case 'page': {
         if (!/^https:\/\//.test(v.url || '')) return {ok: false, error: 'https url needed'};
+        if (shown.some(x => x.url === v.url)) return {ok: true, note: 'already on his screen'};
         if (window.unwallShell?.isShell) { place(`<div class="bar">${esc(v.title || host(v.url))}<a href="${esc(v.url)}" target="_blank" rel="noopener">open ↗</a></div><div class="hole"></div>`, {page: v.url}); return {ok: true, live: true} }
       } // a plain browser can't embed most pages: fall through to a preview card
       case 'link': {
-        const el = place(`${t}<a class="lk" href="${esc(v.url)}" target="_blank" rel="noopener"><div class="im"></div><b>${esc(v.label || host(v.url))}</b><p></p><small>${esc(host(v.url))} ↗</small></a>`);
+        if (shown.some(x => x.url === v.url)) return {ok: true, note: 'already on his screen'};
+        const el = place(`${t}<a class="lk" href="${esc(v.url)}" target="_blank" rel="noopener"><div class="im"></div><b>${esc(v.label || host(v.url))}</b><p></p><small>${esc(host(v.url))} ↗</small></a>`, {url: v.url});
         const p = await preview(v.url); if (p) { if (p.image) el.querySelector('.im').style.backgroundImage = `url("${p.image.replace(/"/g, '%22')}")`; else el.querySelector('.im').remove(); if (p.title) el.querySelector('b').textContent = p.title; if (p.description) el.querySelector('p').textContent = p.description }
         return {ok: true};
       }

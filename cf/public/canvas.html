@@ -294,6 +294,14 @@ function layout() {
     groups[k].forEach((n, i) => put(n, a0 + span * (i + .8) / (groups[k].length + .6), R2 + (i % rings) * 160, 0));
     a0 += span;
   }
+  // on a call, cards pushed out past the visuals pile up at the edges: walk each one outward until it clears the ones nearer the middle
+  if (window.roomFor?.(1, 0) !== undefined && document.body.classList.contains('oncall')) {
+    const cards = placed.filter(p => p.n).sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y)), done = [];
+    for (const c of cards) {
+      for (let k = 0; k < 40 && done.some(d => Math.abs(d.x - c.x) < 215 && Math.abs(d.y - c.y) < 88); k++) { c.x *= 1.06; c.y *= 1.06 }
+      pos[c.n.key] = {x: c.x, y: c.y}; done.push(c);
+    }
+  }
   return placed;
 }
 
