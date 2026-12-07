@@ -28,12 +28,14 @@
       // client work stays off the free Gemini tier (Google may learn from it) until each client has its own paid key
       if (/gostock|stockup|qbd|quickbooks|peoplewiz|dashoz|apricot|timey/i.test(`${projOf(x) || ''} ${c ? c.folder : t?.folder || ''}`)) continue;
       seen.add(id);
-      out.push({id, project: projOf(x) || 'other', title: c ? c.title : t.name, what: (c ? c.needs || c.summary : x.text || t.ask || t.receipt || '').slice(0, 300), asks: c ? c.state === 'asked' : x.kind === 'ask'});
+      out.push({id, at: c ? c.active : t?.at, project: projOf(x) || 'other', title: c ? c.title : t.name, what: (c ? c.needs || c.summary : x.text || t.ask || t.receipt || '').slice(0, 300), asks: c ? c.state === 'asked' : x.kind === 'ask'});
       if (out.length >= 30) break;
     }
     return out;
   }
-  const line = i => `- [${i.id}] ${i.project} · "${i.title}"${i.asks ? ' (asks him)' : ''}: ${i.what}`;
+  const since = ms => { const m = (Date.now() - ms) / 60000; return !ms ? '' : m < 60 ? `${m | 0} min` : m < 1440 ? `${m / 60 | 0} h` : `${m / 1440 | 0} days` };
+  const line = i => `- [${i.id}] ${i.project} · "${i.title}"${i.asks ? ' (asks him)' : ''}${i.at ? ` (last moved ${since(i.at)} ago)` : ''}: ${i.what}`;
+  const now = () => new Date().toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hour12: true});
   const clip = (t, n) => (t = String(t || '').replace(/```ui[\s\S]*?```/g, '[table]').trim()).length > n ? '…' + t.slice(-n) : t;
   async function turnsOf(id, n) {
     const r = await (await fetch(/^local_/.test(id) ? '/api/one/desktop/' + encodeURIComponent(id) : '/api/one/thread/' + id)).json().catch(() => ({}));
@@ -55,7 +57,7 @@
       const l = (r.calls || []).at(-1); lastCall = (l?.said || []).filter(x => x.who !== 'Unwall').slice(-16).map(x => `${x.who}: ${String(x.text).slice(0, 300)}`).join('\n') } catch {}
   }
 
-  function instructions(list, ctx) {
+  function instructions(list, ctx, today) {
     return `You are Unwall, the friendly face on Kamal's screen, on a long, relaxed voice call with him. He runs many projects through Claude chats. You have read them (below). Your job is to get out of his head everything each chat needs to do the work exactly the way he wants it: he is a perfectionist and details matter.
 RULE 1: you only talk. Whenever he asks for anything to be done, made, checked, found or opened (a meeting link, a merge, a test, a file, a number you don't have), call ask_claude in that same turn and say "Claude's on it". Never say you can't do something, and never tell him to do it himself: Claude can.
 RULE 2: never say you put, showed or opened something on his screen unless you called show_visual or show_chat with it in that same turn. Never invent links or URLs: only use ones you read below or that came in a note from Claude.
@@ -75,6 +77,10 @@ Showing: when he asks to see something (a screenshot, recording, page), first ca
 Don't push: never press him to approve merges or other work he didn't bring up. Offer once; if he moves on, drop it.
 If you don't know something, call ask_claude; never invent.
 
+Time: it is ${now()} in India now; you get a time note every 15 minutes. Use it: greet for the time of day, say how long something has waited, warn him 10 minutes before anything on his calendar, and if it's past midnight say so once and offer to wrap up.
+His calendar (today and tomorrow):
+${today || '(not loaded)'}
+
 ${lastCall ? 'What Kamal said on the last call (and what Claude reported), for context only; never repeat old replies:\n' + lastCall + '\n\n' : ''}What waits on him, most important first:
 ${list.map(line).join('\n') || '(nothing right now)'}
 
@@ -84,7 +90,7 @@ ${ctx || '(not loaded)'}`;
 
   const tools = [{functionDeclarations: [
     {name: 'send_to_chat', description: 'Send one complete brief to a chat, only after talking it through and he agreed to your summary.', parameters: {type: 'OBJECT', properties: {id: {type: 'STRING', description: 'the chat id in brackets'}, message: {type: 'STRING', description: 'the full brief in first person: every decision, preference and reason he gave'}}, required: ['id', 'message']}},
-    {name: 'ask_claude', description: 'Hand anything to do, check or look up to Claude in the background. Returns at once; Claude reports back later as a note. Keep talking meanwhile.', parameters: {type: 'OBJECT', properties: {request: {type: 'STRING', description: "what Kamal wants, in first person as he'd say it, with every detail he gave, the chat it is about if any, and his exact words for any approval"}}, required: ['request']}},
+    {name: 'ask_claude', description: "Hand anything to do, check or look up to Claude in the background. If it is about one of his chats, pass that chat's id: the chat's own Claude, which knows all its history, does it. Returns at once; the answer comes back later as a note. Keep talking meanwhile.", parameters: {type: 'OBJECT', properties: {chat: {type: 'STRING', description: 'the id in brackets of the chat it is about, if any'}, request: {type: 'STRING', description: "what Kamal wants, in first person as he'd say it, with every detail he gave, the chat it is about if any, and his exact words for any approval"}}, required: ['request']}},
     {name: 'new_task', description: 'Start work that no chat below covers (a new idea, an errand, a fix elsewhere). Unwall picks or opens the right chat for it.', parameters: {type: 'OBJECT', properties: {instruction: {type: 'STRING', description: 'what to do, in first person as Kamal would say it, with every detail he gave'}}, required: ['instruction']}},
     {name: 'read_chat', description: "Read more of a chat's recent history.", parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}}, required: ['id']}},
     {name: 'draw_diagram', description: 'Draw boxes and arrows on his board while you explain a flow, a plan or how things connect.', parameters: {type: 'OBJECT', properties: {title: {type: 'STRING'}, nodes: {type: 'ARRAY', items: {type: 'OBJECT', properties: {id: {type: 'STRING'}, label: {type: 'STRING'}}, required: ['id', 'label']}}, edges: {type: 'ARRAY', items: {type: 'OBJECT', properties: {from: {type: 'STRING'}, to: {type: 'STRING'}, label: {type: 'STRING'}}, required: ['from', 'to']}}}, required: ['nodes']}},
@@ -121,7 +127,9 @@ ${ctx || '(not loaded)'}`;
     else if (fc.name === 'show_visual') response = window.showVisual ? await window.showVisual({...a, items: (a.items || []).map(x => x.value !== undefined && !isNaN(+x.value) ? {...x, value: +x.value} : x)}) : {ok: false, error: 'no screen here'};
     else if (fc.name === 'show_chat') response = (onChat = a.id, 0) || (await window.showChat?.(a.id, a.about)) ? {ok: true, shown: window.chatNote?.(a.id) || null} : {ok: false, error: 'unknown chat id'};
     else if (fc.name === 'new_task') { if (String(a.instruction || '').trim().split(/\s+/).length < 6) response = {ok: false, error: 'Say what to do in full.'}; else { send(a.instruction); record.sent.push({id: 'new', title: 'New task', text: a.instruction}); window.showVisual?.({kind: 'text', title: 'Sent as a new task', text: a.instruction}) } }
-    else if (fc.name === 'ask_claude') { if (String(a.request || '').trim().split(/\s+/).length < 4) response = {ok: false, error: 'Say what he wants in full.'}; else { post('/api/one/voice-turn', {text: a.request + (onChat ? `\n\n(The chat on screen: [${onChat}] ${deskById(onChat)?.title || threads[onChat]?.name || ''})` : '') + '\n\n(The call so far, for context:\n' + (record.said || []).slice(-14).map(x => `${x.who}: ${String(x.text).slice(0, 300)}`).join('\n') + ')'}); record.sent.push({id: 'claude', title: 'Asked Claude', text: a.request}); window.showVisual?.({kind: 'text', title: "Claude's on it", text: a.request}); response = {ok: true, started: true, note: "Claude is working on it in the background. Keep talking; its answer arrives as a note."} } }
+    else if (fc.name === 'ask_claude') { if (String(a.request || '').trim().split(/\s+/).length < 4) response = {ok: false, error: 'Say what he wants in full.'};
+      else if (a.chat && known) { const title = deskById(a.chat)?.title || threads[a.chat]?.name || ''; send(a.request + '\n\n(Sent from a voice call: reply in two or three plain sentences he can hear, answer first; put anything to look at in ui blocks.)', a.chat); watch(a.chat, title); record.sent.push({id: a.chat, title, text: a.request}); window.showChat?.(a.chat); response = {ok: true, started: true, note: `The "${title}" chat's own Claude is on it. Keep talking; its answer arrives as a note.`} }
+      else { post('/api/one/voice-turn', {text: a.request + (onChat ? `\n\n(The chat on screen: [${onChat}] ${deskById(onChat)?.title || threads[onChat]?.name || ''})` : '') + '\n\n(The call so far, for context:\n' + (record.said || []).slice(-14).map(x => `${x.who}: ${String(x.text).slice(0, 300)}`).join('\n') + ')'}); record.sent.push({id: 'claude', title: 'Asked Claude', text: a.request}); window.showVisual?.({kind: 'text', title: "Claude's on it", text: a.request}); response = {ok: true, started: true, note: "Claude is working on it in the background. Keep talking; its answer arrives as a note."} } }
     else if (fc.name === 'read_chat') response = known ? {history: (await turnsOf(a.id, 30)).slice(-14000)} : {error: 'unknown chat id'};
     else if (fc.name === 'open_chat') { const x = queue().find(x => x.desk === a.id || x.thread === a.id); if (x) jump(x); else response = {ok: false, error: 'not found'} }
     else if (fc.name === 'end_call') setTimeout(() => endCall(), 1500);
@@ -142,10 +150,11 @@ ${ctx || '(not loaded)'}`;
     await loadDone();
     const changed = i => (deskById(i.id)?.active || threads[i.id]?.at || 0) > (done[i.id] || 0) || !done[i.id];
     const list = [...items().filter(changed), ...items().filter(i => !changed(i)).map(i => ({...i, what: '(already briefed on an earlier call; nothing new since) ' + i.what}))];
-    told = new Set(list.map(i => i.id + '|' + i.what)); record = {at: Date.now(), sent: [], said: []};
+    told = new Set(list.map(i => i.id + '|' + i.what)); record = {at: Date.now(), sent: [], said: []}; timeNoted = Date.now(); watching = {};
     say('Reading your chats…');
     const memo = await context(list);
-    connect(r, instructions(list, memo));
+    const today = await fetch('/api/one/notes').then(r => r.json()).then(r => r.notes?.today?.text).catch(() => '');
+    connect(r, instructions(list, memo, today));
   }
 
   let handle = null, setupMsg = null;
@@ -212,7 +221,8 @@ ${ctx || '(not loaded)'}`;
   window.callPick = id => { window.showChat?.(id); const t = deskById(id)?.title || threads[id]?.name || ''; window.tellCall(`(Kamal clicked the chat "${t}" [${id}] on his screen. Switch to it now: one line on where it stands, then ask.)`) };
 
   // Claude's background answers: its ui blocks pop up at once, its words wait for the next pause
-  let cursor = 0, polling = null, fromClaude = [], linked = new Set();
+  let cursor = 0, polling = null, fromClaude = [], linked = new Set(), watching = {}, timeNoted = 0;
+  async function watch(id, title) { const n = ((await (await fetch('/api/one/desktop/' + encodeURIComponent(id))).json().catch(() => ({}))).turns || []).length; watching[id] = {n, title, last: ''} }
   async function pollClaude() {
     if (!ws) return;
     try {
@@ -221,8 +231,16 @@ ${ctx || '(not loaded)'}`;
         for (const m of e.text.matchAll(/```ui\s*\n([\s\S]*?)```/g)) { let b; try { b = JSON.parse(m[1]) } catch { continue } for (const x of [].concat(b)) { if (x.url) { if (linked.has(x.url)) continue; linked.add(x.url) } x.type === 'chat' ? window.showChat?.(x.id) : window.showVisual?.({...x, kind: x.type, src: x.src || x.url}) } }
         for (const u of new Set((e.text.replace(/```[\s\S]*?```/g, '').match(/https?:\/\/[^\s)\]>"']+/g) || []))) if (!linked.has(u)) { linked.add(u); window.showVisual?.({kind: 'link', url: u, title: u.replace(/^https?:\/\//, ''), label: u.replace(/^https?:\/\//, '')}) }
         const t = e.text.replace(/```[\s\S]*?```/g, '').trim(); if (t && !/^\(?noise\)?\.?$/i.test(t)) fromClaude.push(t) }
+      for (const [id, w] of Object.entries(watching)) {
+        const turns = (await (await fetch('/api/one/desktop/' + encodeURIComponent(id))).json().catch(() => ({}))).turns || [];
+        const reply = turns.length > w.n && turns.at(-1).role !== 'user' ? turns.at(-1).text : '';
+        // report once the reply has stopped growing and the chat is no longer working
+        if (reply && reply === w.last && deskById(id)?.state !== 'working') { delete watching[id];
+          for (const m of reply.matchAll(/```ui\s*\n([\s\S]*?)```/g)) { let b; try { b = JSON.parse(m[1]) } catch { continue } for (const x of [].concat(b)) x.type === 'chat' ? window.showChat?.(x.id) : window.showVisual?.({...x, kind: x.type, src: x.src || x.url}) }
+          fromClaude.push(`From the "${w.title}" chat: ${reply.replace(/```[\s\S]*?```/g, '').trim().slice(0, 1500)}`) }
+        else w.last = reply }
     } catch {}
-    polling = setTimeout(pollClaude, 1000);
+    polling = setTimeout(pollClaude, Object.keys(watching).length ? 3000 : 1000);
   }
   // a reply that lands during the call is told at the next pause
   function updates() {
@@ -230,6 +248,7 @@ ${ctx || '(not loaded)'}`;
     if (fromClaude.length) { const t = fromClaude.splice(0).join('\n\n'); record.said?.push({who: 'Claude', text: t});
       return ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: `(Note from Claude, who is working in the background. Tell Kamal the gist in a sentence or two (any link in it is already on his screen: say so, never read a link out), then carry on where you were:\n${t})`}]}], turnComplete: true}})) }
     if (Date.now() - quietSince < 3000) return;
+    if (Date.now() - timeNoted > 15 * 60000) { timeNoted = Date.now(); return ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: `(Time note, don't reply to it: it is ${now()} now.)`}]}], turnComplete: false}})) }
     const fresh = items().filter(i => !told.has(i.id + '|' + i.what));
     if (!fresh.length) return;
     fresh.forEach(i => told.add(i.id + '|' + i.what));
