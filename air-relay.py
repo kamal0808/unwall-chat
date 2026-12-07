@@ -798,7 +798,7 @@ class Brain:
 
     def __init__(self):
         self.p, self.sid, self.lock, self.reset = None, None, threading.Lock(), False
-        self.buf, self.spoke = "", False
+        self.buf, self.spoke, self.quiet = "", False, False
 
     def start(self):
         env = dict(os.environ, PATH=f"{HOME}/.local/bin:/opt/homebrew/bin:/usr/bin:/bin", UNWALL_RELAY="1")
@@ -807,12 +807,17 @@ class Brain:
         env["UNWALL_KEY"] = CFG.get("UNWALL_KEY", "")  # so the voice can hand work to a chat through Unwall
         # no hooks on the voice: each one (brain search, task checks) adds seconds of silence before it speaks
         cmd = [CLAUDE, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", "haiku", "--settings", json.dumps({"disableAllHooks": True}),
+               # no MCP servers: their hundreds of tool schemas made every voice turn slow; Bash, curl and the CLIs are enough
+               "--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": {}}),
                "--permission-mode", "auto", "--append-system-prompt", BRAIN_PROMPT + "\n\n" + UI_GUIDE]
         if self.sid:
             cmd += ["--resume", self.sid]
         self.p = subprocess.Popen(cmd, cwd=os.path.join(DEV, "topc"), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, bufsize=1)
         threading.Thread(target=self.read, args=(self.p,), daemon=True).start()
+        self.quiet = True  # the warm-up below loads the prompt into the cache, so the call's first reply comes fast
+        self.p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "(Warm-up before a call: reply with exactly ok.)"}]}}) + "\n")
+        self.p.stdin.flush()
 
     def say(self, text, fresh=False):
         if text.startswith("(Kamal hung up"):
@@ -837,12 +842,12 @@ class Brain:
                     break
                 sentence = m.group(1).strip()
                 self.buf = self.buf[m.end():]
-                if sentence and not re.fullmatch(r"\(?noise\)?\.?", sentence, re.I):
+                if sentence and not re.fullmatch(r"\(?(noise|ok)\)?\.?", sentence, re.I):
                     event(kind="voice", text=sentence)
                     self.spoke = True
         elif t == "content_block_stop":
             tail = re.sub(r"```[\s\S]*?```", "", self.buf).split("```")[0].strip()
-            if tail and self.spoke and not re.fullmatch(r"\(?noise\)?\.?", tail, re.I):
+            if tail and self.spoke and not re.fullmatch(r"\(?(noise|ok)\)?\.?", tail, re.I):
                 event(kind="voice", text=tail)
             self.buf = ""
 
@@ -854,6 +859,8 @@ class Brain:
                 continue
             if ev.get("type") == "system" and ev.get("session_id"):
                 self.sid = ev["session_id"]
+            elif self.quiet and ev.get("type") != "result":
+                continue
             elif ev.get("type") == "stream_event" and not ev.get("parent_tool_use_id"):
                 self.stream(ev.get("event") or {})
             elif ev.get("type") == "assistant" and not ev.get("parent_tool_use_id"):
@@ -868,6 +875,8 @@ class Brain:
                             event(kind="voice", tool=b.get("name", ""))
                     except Exception as e:
                         print("brain event:", str(e)[:200], flush=True)
+            elif ev.get("type") == "result" and self.quiet:
+                self.quiet = False
             elif ev.get("type") == "result":
                 try:
                     event(kind="voice", done=True)
@@ -951,6 +960,7 @@ def main():
     # a thread can run for an hour, and the box must not go deaf for that long
     signal.signal(signal.SIGTERM, lambda *_: HALT.set())
     threading.Thread(target=publish_desktop, daemon=True).start()
+    threading.Thread(target=lambda: BRAIN.lock.acquire() and (BRAIN.start(), BRAIN.lock.release()), daemon=True).start()  # warm the voice before the first call
     threading.Thread(target=note_loop, daemon=True).start()
     threading.Thread(target=BRAIN.start, daemon=True).start()
     workers = []
