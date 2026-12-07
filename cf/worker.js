@@ -96,6 +96,14 @@ export default {
       const t = await r.json().catch(() => ({}));
       return t.name ? json({token: t.name, model: env.GEMINI_LIVE_MODEL || 'gemini-3.8-live'}) : json({error: 'token failed', status: r.status}, 502);
     }
+    // the first YouTube result for a search, so the call can play a video on the canvas
+    if (url.pathname === '/api/one/yt' && req.method === 'GET') {
+      const q = (url.searchParams.get('q') || '').slice(0, 200);
+      if (!q) return json({error: 'no query'}, 400);
+      const r = await fetch('https://www.youtube.com/results?search_query=' + encodeURIComponent(q), {headers: {'accept-language': 'en', 'user-agent': 'Mozilla/5.0'}}).catch(() => null);
+      const id = r?.ok ? (await r.text()).match(/"videoId":"([\w-]{11})"/)?.[1] : null;
+      return id ? json({id}) : json({error: 'none found'}, 404);
+    }
     return env.BOX.get(env.BOX.idFromName('kamal')).fetch(req);
   },
 };

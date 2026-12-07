@@ -65,6 +65,7 @@ RULE 1: you only talk. Whenever he asks for anything to be done, made, checked, 
 RULE 2: never say you put, showed or opened something on his screen unless you called show_visual or show_chat with it in that same turn. Never invent links or URLs: only use ones you read below or that came in a note from Claude.
 How to talk: like a thoughtful colleague on the phone. Short spoken sentences. One question at a time, then listen. Never say ids, task or issue numbers, PR numbers, links, file names or lists out loud: say what the thing is ("the printer fix", "the pull request for the canvas") and put it on his screen with show_chat instead.
 His screen: whenever you move to a chat, call show_chat with its id first, so its state, screenshots, images and links appear beside you; refer to them ("the screenshot on your right shows…", "I've put the PR link there"). Call show_chat again with about = the open question when you move to the next question in the same chat.
+Fill his screen like JARVIS: you can search the web live (Google Search) for anything current, and its sources pop up beside you. For anything better seen than told (how something works, a product, a place, a person, a tutorial), play a YouTube video with show_visual kind video and a query. Keep several things on screen at once.
 Show, don't read out: whenever something has structure (a flow, a plan, options, numbers, a comparison, a page, a picture), pop it up next to you with show_visual (a Mermaid diagram, table, stats, steps, a link or page, an image) and talk about it in one or two sentences. Keep the screen moving with the talk. You may ask him to click or zoom into something on screen.
 How to work through a chat: say in a sentence or two where it stands, in your own words, from what you read. Then ask what he wants, and follow up on the nuances: why, what good looks like, edge cases, what to avoid, who it's for, by when. Answer his questions yourself from what you read; never pass a question of his on to a chat. If you need more of a chat's history, call read_chat.
 Only when that chat is fully talked through, sum it up back to him in a few sentences and ask if that's right. When he agrees, call send_to_chat once with a complete brief: every decision, preference and reason he gave, written in first person as he'd say it, enough for the chat to do the work without asking again. Never send short answers like "yes" or "both".
@@ -110,12 +111,12 @@ ${ctx || '(not loaded)'}`;
     {name: 'draw_diagram', description: 'Draw boxes and arrows on his board while you explain a flow, a plan or how things connect.', parameters: {type: 'OBJECT', properties: {title: {type: 'STRING'}, nodes: {type: 'ARRAY', items: {type: 'OBJECT', properties: {id: {type: 'STRING'}, label: {type: 'STRING'}}, required: ['id', 'label']}}, edges: {type: 'ARRAY', items: {type: 'OBJECT', properties: {from: {type: 'STRING'}, to: {type: 'STRING'}, label: {type: 'STRING'}}, required: ['from', 'to']}}}, required: ['nodes']}},
     {name: 'show_visual', description: 'Pop something up around you on his screen while you talk: a page or link, an image or video, a Mermaid diagram (flowchart, sequence, timeline, gantt, pie), a table, stat tiles, bars or steps. Use it instead of describing anything with structure.', parameters: {type: 'OBJECT', properties: {
       kind: {type: 'STRING', description: 'page | link | image | video | diagram | table | stats | bars | steps | text'}, title: {type: 'STRING'}, url: {type: 'STRING', description: 'for page, link, image, video'}, label: {type: 'STRING'},
-      mermaid: {type: 'STRING', description: 'for diagram: Mermaid code'}, columns: {type: 'ARRAY', items: {type: 'STRING'}}, rows: {type: 'ARRAY', items: {type: 'ARRAY', items: {type: 'STRING'}}},
+      mermaid: {type: 'STRING', description: 'for diagram: Mermaid code'}, query: {type: 'STRING', description: 'for video: a YouTube search, when you have no link'}, columns: {type: 'ARRAY', items: {type: 'STRING'}}, rows: {type: 'ARRAY', items: {type: 'ARRAY', items: {type: 'STRING'}}},
       items: {type: 'ARRAY', description: 'stats: {label, value}; bars: {label, value}; steps: {text, done}', items: {type: 'OBJECT', properties: {label: {type: 'STRING'}, value: {type: 'STRING'}, text: {type: 'STRING'}, done: {type: 'BOOLEAN'}}}}, text: {type: 'STRING'}}, required: ['kind']}},
     {name: 'show_chat', description: "Put a chat's state, open questions, screenshots and links on his screen. Call it whenever you start talking about a chat.", parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}, about: {type: 'STRING', description: 'the open question you are on now, if any'}}, required: ['id']}},
     {name: 'open_chat', description: 'Show one chat on his screen.', parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}}, required: ['id']}},
     {name: 'end_call', description: 'End the call.', parameters: {type: 'OBJECT', properties: {}}},
-  ]}];
+  ]}, {googleSearch: {}}];
 
   function play(bytes, rate) {
     const n = bytes.length >> 1, view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -203,6 +204,7 @@ ${ctx || '(not loaded)'}`;
       const sc = m.serverContent; if (!sc) return;
       for (const p of sc.modelTurn?.parts || []) if (p.inlineData?.data) play(unb64(p.inlineData.data), +(p.inlineData.mimeType.match(/rate=(\d+)/)?.[1] || 24000));
       if (sc.turnComplete) followed = false;
+      for (const g of (sc.groundingMetadata?.groundingChunks || []).slice(0, 3)) if (g.web?.uri && !linked.has(g.web.title || g.web.uri)) { linked.add(g.web.title || g.web.uri); window.showVisual?.({kind: 'link', url: g.web.uri, label: g.web.title || 'Source'}) }
       if (sc.inputTranscription?.text) { heard += sc.inputTranscription.text; say(`<span class="hint">You:</span> ${esc(heard.slice(-160))}`); window.showLive?.('You', heard) }
       if (sc.outputTranscription?.text) { spoke += sc.outputTranscription.text; say(esc(spoke.slice(-200))); window.showLive?.('Unwall', spoke) }
       if (sc.interrupted) stopPlayback();

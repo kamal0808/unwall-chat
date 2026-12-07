@@ -19,6 +19,9 @@
 #vis .q { padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--warn) 14%, transparent); margin-top: 6px; font-size: 14px; cursor: pointer; }
 #vis .q.now { outline: 2px solid var(--accent); }
 #vis .logos { display: flex; gap: 8px; margin-bottom: 8px; } #vis .logos img { width: 32px; height: 32px; border-radius: 8px; background: #fff; padding: 3px; }
+#vis .yt { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 10px; }
+#screen2 { position: fixed; left: 16px; bottom: 16px; z-index: 12; display: none; pointer-events: auto; }
+body.oncall #screen2 { display: inline-flex; }
 #vis .shot { display: block; width: 100%; border-radius: 10px; cursor: zoom-in; }
 #vis .lk { display: block; text-decoration: none; color: inherit; }
 #vis .lk .im { height: 110px; border-radius: 10px; background: var(--bubble) center/cover; margin-bottom: 8px; }
@@ -34,13 +37,16 @@ body.oncall #says { left: 50% !important; top: auto !important; bottom: 64px; tr
   document.head.appendChild(Object.assign(document.createElement('style'), {textContent: css}));
   // the visuals live on the canvas itself (inside #stage, around the mascot at 0,0), so they pan and zoom with the chats
   const box = document.createElement('div'); box.id = 'vis'; document.getElementById('stage').appendChild(box);
+  // a second screen: a window he can drag to another monitor, mirroring every panel big
+  const scr = document.createElement('button'); scr.id = 'screen2'; scr.className = 'btn'; scr.textContent = 'Open a second screen';
+  scr.onclick = () => window.open('/screen.html', 'unwall-screen', 'width=1400,height=900'); document.body.appendChild(scr);
 
   // slots around the mascot: right side first (reading side), then left; sized from the screen, in canvas coordinates
   function slots() { return screenSlots().map(s => ({...s, x: s.x - innerWidth / 2, y: s.y - innerHeight / 2})) }
   function screenSlots() {
     const vw = innerWidth, vh = innerHeight, cx = vw / 2, cy = vh / 2, gap = 24, r = 90;
     if (vw < 900) return [{x: 12, y: 70, w: vw - 24, h: vh * .42}];
-    const w = Math.min(560, (vw / 2 - r - gap * 2) / (vw > 2200 ? 2 : 1)), cols = vw > 2200 ? 2 : 1, h = (vh - 230) / 2 - gap / 2, out = [];
+    const cols = vw > 1500 ? 2 : 1, w = Math.min(560, (vw / 2 - r - gap * (cols + 1)) / cols), h = (vh - 230) / 2 - gap / 2, out = [];
     for (let c = 0; c < cols; c++) for (const row of [0, 1]) out.push({x: cx + r + gap + c * (w + gap), y: 70 + row * (h + gap), w, h});
     for (let c = 0; c < cols; c++) for (const row of [0, 1]) out.push({x: cx - r - gap - (c + 1) * w - c * gap, y: 70 + row * (h + gap), w, h});
     return out;
@@ -56,6 +62,7 @@ body.oncall #says { left: 50% !important; top: auto !important; bottom: 64px; tr
     row.innerHTML = found.map(([k, d]) => `<img src="https://www.google.com/s2/favicons?domain=${d}&sz=64" alt="${esc(k)}" title="${esc(k)}">`).join('');
     el.prepend(row);
   }
+  const screenCh = 'BroadcastChannel' in window ? new BroadcastChannel('unwall-screen') : null;
   let shown = [];  // [{el, id, pageId}]
   function place(html, opt = {}) {
     const S = slots(), i = shown.length < S.length ? shown.length : 0;
@@ -64,6 +71,7 @@ body.oncall #says { left: 50% !important; top: auto !important; bottom: 64px; tr
     el.className = 'slot in' + (opt.page ? ' page' : '');
     el.style.cssText = `left:${s.x}px;top:${s.y}px;--w:${s.w}px;--h:${s.h}px;--fx:${-s.x - s.w / 2}px;--fy:${-s.y - s.h / 2}px` + (opt.colour ? `;--c:${opt.colour}` : '');
     el.innerHTML = html; logos(el); box.appendChild(el);
+    screenCh?.postMessage({html: el.innerHTML, colour: opt.colour || ''});
     const it = {el, id: opt.id || null, pageId: null, url: opt.url || opt.page || null};
     shown.push(it); requestAnimationFrame(reflow);
     if (opt.page && window.unwallShell?.isShell) { it.pageId = 'p' + Math.random().toString(36).slice(2); requestAnimationFrame(() => { const r = el.querySelector('.hole').getBoundingClientRect(); window.unwallShell.open(it.pageId, opt.page, {x: r.left, y: r.top, width: r.width, height: r.height}) }) }
@@ -76,7 +84,7 @@ body.oncall #says { left: 50% !important; top: auto !important; bottom: 64px; tr
     // the rest slide up into the free slots
     const S = slots(); shown.forEach((x, k) => { const s = S[k]; Object.assign(x.el.style, {left: s.x + 'px', top: s.y + 'px'}); if (x.pageId) requestAnimationFrame(() => { const r = x.el.querySelector('.hole')?.getBoundingClientRect(); if (r) window.unwallShell.move(x.pageId, {x: r.left, y: r.top, width: r.width, height: r.height}) }) });
   }
-  function clearAll() { [...shown].forEach(drop) }
+  function clearAll() { [...shown].forEach(drop); screenCh?.postMessage({clear: true}) }
 
   // ---------- making room: on a call the chats move out past the visuals, and the canvas centres on the mascot at full size ----------
   let saved = null;
@@ -123,7 +131,11 @@ body.oncall #says { left: 50% !important; top: auto !important; bottom: 64px; tr
         return {ok: true};
       }
       case 'image': { const u = await src(v.src || v.url); if (!u) return {ok: false}; place(`${t}<img class="shot" src="${u}" alt="${esc(v.title || 'Image')}">`); return {ok: true} }
-      case 'video': { if (!/^https:\/\//.test(v.src || v.url || '')) return {ok: false, error: 'https url needed'}; place(`${t}<video src="${esc(v.src || v.url)}" controls autoplay muted playsinline style="width:100%;border-radius:10px"></video>`); return {ok: true} }
+      case 'video': {
+        let yt = (v.src || v.url || '').match(/(?:youtu\.be\/|v=|\/embed\/|\/shorts\/)([\w-]{11})/)?.[1];
+        if (!yt && v.query) yt = (await fetch('/api/one/yt?q=' + encodeURIComponent(v.query)).then(r => r.json()).catch(() => ({}))).id;
+        if (yt) { place(`${t}<iframe class="yt" src="https://www.youtube-nocookie.com/embed/${yt}?autoplay=1&mute=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`); return {ok: true, playing: yt} }
+        if (v.query) return {ok: false, error: 'no video found for that search'}; if (!/^https:\/\//.test(v.src || v.url || '')) return {ok: false, error: 'https url needed'}; place(`${t}<video src="${esc(v.src || v.url)}" controls autoplay muted playsinline style="width:100%;border-radius:10px"></video>`); return {ok: true} }
       case 'diagram': case 'mermaid': {
         await loadMermaid();
         try { const {svg} = await mermaid.render('m' + Date.now(), v.mermaid || v.code || ''); place(`${t}<div class="mermaid">${svg}</div>`) } catch (e) { return {ok: false, error: 'mermaid: ' + String(e.message || e).slice(0, 200)} }
