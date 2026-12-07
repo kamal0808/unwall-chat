@@ -231,7 +231,10 @@ ${ctx || '(not loaded)'}`;
     if (!ws) return;
     try {
       const r = await (await fetch(`/api/one?after=${cursor}&d=${typeof deskAt !== 'undefined' ? deskAt : 0}`)).json();
-      for (const e of r.stream || []) { cursor = Math.max(cursor, e.id); if (e.kind !== 'voice' || !e.text) continue;
+      for (const e of r.stream || []) { cursor = Math.max(cursor, e.id);
+        // a chat just started waiting on him: the one thing worth interrupting the quiet for
+        if (e.kind === 'status' && e.state === 'asked' && !watching[e.desk]) { fromClaude.push(`(Heads-up, say it in one line: the "${e.title}" chat now needs Kamal${e.ask ? ': ' + e.ask : ''}.)`); continue }
+        if (e.kind !== 'voice' || !e.text) continue;
         for (const m of e.text.matchAll(/```ui\s*\n([\s\S]*?)```/g)) { let b; try { b = JSON.parse(m[1]) } catch { continue } for (const x of [].concat(b)) { if (x.url) { if (linked.has(x.url)) continue; linked.add(x.url) } x.type === 'chat' ? window.showChat?.(x.id) : window.showVisual?.({...x, kind: x.type, src: x.src || x.url}) } }
         for (const u of new Set((e.text.replace(/```[\s\S]*?```/g, '').match(/https?:\/\/[^\s)\]>"']+/g) || []))) if (!linked.has(u)) { linked.add(u); window.showVisual?.({kind: 'link', url: u, title: u.replace(/^https?:\/\//, ''), label: u.replace(/^https?:\/\//, '')}) }
         const t = e.text.replace(/```[\s\S]*?```/g, '').trim(); if (t && !/^\(?noise\)?\.?$/i.test(t)) fromClaude.push(t) }

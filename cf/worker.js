@@ -123,7 +123,9 @@ export class Box extends DurableObject {
       const after = Number(url.searchParams.get('after') || 0);
       const threads = Object.fromEntries(Object.entries(s.threads).map(([k, t]) => [k, {...t, log: undefined}]));
       // Kamal's desktop Claude chats, published by the relay; sent only when they changed since the page last had them
-      const d = Number(url.searchParams.get('d') || 0) !== (s.deskAt || 0) ? {desk: ((await this.ctx.storage.get('desk')) || []).map(c => ({...c, last: undefined})), deskAt: s.deskAt || 0, jorder: s.jorder || {}} : {};
+      // the hook's word beats the relay's guess when it is newer than the chat's last activity it saw
+      const live = c => { const h = (s.hs || {})[c.cli]; return h && h.at >= (c.active || 0) - 5000 ? {state: h.state, needs: h.state === 'asked' ? h.ask || c.needs : '', active: Math.max(c.active || 0, h.at)} : {} };
+      const d = Number(url.searchParams.get('d') || 0) !== (s.deskAt || 0) ? {desk: ((await this.ctx.storage.get('desk')) || []).map(c => ({...c, ...live(c), last: undefined})), deskAt: s.deskAt || 0, jorder: s.jorder || {}} : {};
       return json({stream: s.stream.filter(x => x.id > after), threads, settings: s.settings, airOnline: Date.now() - this.seen < 120000, usage: s.usage, seen: s.seenIds || [], dseen: s.dseen || {}, ...d});
     }
     const dm = p.match(/^\/api\/one\/desktop\/([\w-]+)$/);
@@ -153,6 +155,15 @@ export class Box extends DurableObject {
     if (p === '/api/one/notes' && req.method === 'GET') {
       const all = await this.ctx.storage.list({prefix: 'note:'});
       return json({notes: Object.fromEntries([...all].map(([k, v]) => [k.slice(5), v]))});
+    }
+    // a Claude Code hook on the Air: the moment a chat starts, stops or waits for Kamal
+    if (p === '/api/relay/status' && req.method === 'POST') {
+      const {cli, state, ask} = await body();
+      if (!/^[\w-]{8,64}$/.test(cli || '') || !['working', 'asked', 'new', 'quiet'].includes(state)) return json({error: 'bad status'}, 400);
+      s.hs = Object.fromEntries(Object.entries({...(s.hs || {}), [cli]: {state, ask: String(ask || '').slice(0, 400), at: Date.now()}}).sort((a, b) => b[1].at - a[1].at).slice(0, 300));
+      const c = ((await this.ctx.storage.get('desk')) || []).find(c => c.cli === cli);
+      if (c) this.push({kind: 'status', desk: c.id, title: c.title, state, ask: s.hs[cli].ask});
+      s.deskAt = Date.now(); await this.save(); return json({ok: true, known: !!c});
     }
     if (p === '/api/relay/desktop' && req.method === 'POST') {
       const {chats, order, aliases} = await body();

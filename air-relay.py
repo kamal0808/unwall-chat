@@ -423,7 +423,7 @@ def publish_desktop():
             chats = desktop_chats()
             LAST_CHATS[:] = chats
             order, cfg = jumper_mod().jumper()  # Claude Jumper's project order, so the canvas picks the same next chat
-            body = {"chats": [{k: v for k, v in c.items() if k != "cli"} for c in chats], "order": order, "aliases": cfg.get("aliases") or {}}
+            body = {"chats": chats, "order": order, "aliases": cfg.get("aliases") or {}}
             h = hashlib.md5(json.dumps(body, sort_keys=True).encode()).hexdigest()
             if h != sent:
                 call("/api/relay/desktop", body, timeout=30)
