@@ -212,7 +212,10 @@ ${ctx || '(not loaded)'}`;
       else if (spoke.length > 60 && !followed) { followed = follow(spoke) }
     };
     const mine = ws;
-    ws.onclose = () => { if (ws === mine) handle ? reconnect() : endCall(true) };
+    ws.onclose = e => { if (ws !== mine) return;
+      // Gemini's quota is used up: say so plainly instead of dropping the call silently
+      if (/quota/i.test(e.reason || '')) { endCall(true); setTimeout(() => say("Gemini's voice quota is used up for today, so I can't take calls. It comes back after 1:30 PM.", 15000), 600); return }
+      handle ? reconnect() : endCall(true) };
     ws.onerror = () => {};
   }
   // the server ends a session every few minutes; pick it up again where it was, on a fresh one-use token
