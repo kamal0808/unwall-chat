@@ -26,8 +26,9 @@
       const id = c ? c.id : t?.id;
       if (!id || seen.has(id)) continue;
       // client work stays off the free Gemini tier (Google may learn from it) until each client has its own paid key
-      if (/gostock|stockup|qbd|quickbooks|peoplewiz|dashoz|apricot|timey/i.test(`${projOf(x) || ''} ${c ? c.folder : t?.folder || ''}`)) continue;
+      const client = /gostock|stockup|qbd|quickbooks|peoplewiz|dashoz|apricot|timey/i.test(`${projOf(x) || ''} ${c ? c.folder : t?.folder || ''}`);
       seen.add(id);
+      if (client) { out.push({id, at: c ? c.active : t?.at, project: projOf(x) || 'client', title: `${projOf(x) || 'client'} work`, what: '(client work: details stay with Claude; ask_claude with this id for anything about it)', asks: c ? c.state === 'asked' : x.kind === 'ask', client: true}); continue }
       out.push({id, at: c ? c.active : t?.at, project: projOf(x) || 'other', title: c ? c.title : t.name, what: (c ? c.needs || c.summary : x.text || t.ask || t.receipt || '').slice(0, 300), asks: c ? c.state === 'asked' : x.kind === 'ask'});
       if (out.length >= 30) break;
     }
@@ -43,6 +44,7 @@
   }
   async function context(list) {
     await window.loadNotes?.();
+    list = list.filter(i => !i.client);
     const deep = list.slice(0, 6), got = await Promise.all(deep.map(i => turnsOf(i.id, 8).catch(() => '')));
     return list.map((i, k) => { const n = window.chatNote?.(i.id) || {};
       return `### [${i.id}] ${i.title}` + (n.stands ? `\nWhere it stands: ${n.stands}` : '') + (n.open?.length ? `\nOpen for Kamal: ${n.open.join(' | ')}` : '') +
@@ -72,6 +74,8 @@ When he approves something (merge, send, post), put his exact words in ask_claud
 Language: always speak English. Hindi words are fine only if he speaks Hindi. Never any other language, whatever you hear.
 Noise: the mic picks up noise that turns into junk words ("Mylz", "bilmirem", words in other languages, one stray word). Junk is not him: ignore it, say nothing, and never treat it as a yes. A yes to merge, send, post, pay or delete must be his clear words about that exact thing in this call; when unsure, ask once.
 Names: speech-to-text mangles names. His projects include Ideato, TOPC, TOPC House, Unwall, Billmobi (his dad's shop app, "Bill Mobi"), Ramu Kaka, Hush, Phusphus, Profiley, Breakwatch, Chess Coach, Hiree, WTF, Familia, Formy, anytoany, Founderbot, GoStock, Softy, Talkie. Match what you hear to the closest one. If you still don't know a name, never say you can't find it: call ask_claude to look it up and keep talking.
+Never make him wait: the moment you hand something to ask_claude, move straight on to another of his topics (the next most urgent chat, or ask which one); never say "as soon as that comes back" or hold the conversation for it. Claude's answers drop in later as notes; take them up at the next pause.
+When he agrees to a decision ("yes", "that feels right"), sum it up in one line and call ask_claude with that chat's id to record it in the chat, then move on.
 He leads. Never bring up items from the list on your own and never say "let's move on to the next item". Only when he asks what's next, name the one top item in a line; if he says it isn't a priority, ask what is.
 Explain to him, not at him: he isn't an expert in every field. Answer the question he actually asked first ("yes, you'd have made money: 1,000 dollars became 1,198"), in everyday words, no jargon; if a word like "pip" is needed, explain it with an everyday example. Show it with show_visual (stats with the money, a table, an image), not a flowchart of logic.
 If he sounds stressed or anxious, slow down, say so kindly in one line, and ask what would help most right now. Don't ask "what's next".
