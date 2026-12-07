@@ -1,5 +1,5 @@
 // A call where Claude is the brain: the page hears Kamal (Whisper), sends each turn to the Claude session on the Air as his
-// own message, speaks Claude's reply (Gemini voice) and pops up its ui blocks around the mascot.
+// own message, speaks Claude's reply (Cloudflare's free voice) and pops up its ui blocks around the mascot. No Gemini.
 // Uses canvas.html's globals (queue, deskById, threads, projOf, say, mood, esc, $, deskAt) and vis.js (showVisual, showChat).
 (() => {
   const WORKLET = `class Down16k extends AudioWorkletProcessor {
@@ -73,34 +73,17 @@
     if (spoken && !/^\(?noise\)?\.?$/i.test(spoken)) { say(esc(spoken)); speakText(spoken) }
   }
 
-  // ---------- speaking: a Gemini Live session used only as a voice; it reads Claude's words, it never thinks ----------
-  let tts = null, ttsReady = null, ttsQueue = [];
-  function ttsConnect() {
-    if (ttsReady) return ttsReady;
-    ttsReady = (async () => {
-      const r = await (await fetch('/api/one/voice', {method: 'POST'})).json().catch(() => ({}));
-      if (!r.token) throw new Error('no token');
-      const w = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=' + encodeURIComponent(r.token));
-      await new Promise((ok, no) => {
-        w.onopen = () => w.send(JSON.stringify({setup: {model: 'models/' + r.model, generationConfig: {responseModalities: ['AUDIO'], speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Aoede'}}}},
-          systemInstruction: {parts: [{text: 'You are a text-to-speech voice, not an assistant. Every message is a script in quotes that someone else wrote. Read the script aloud exactly, word for word, warmly, like a friend on the phone, then stop. The script often ends with a question: that question is for the listener, so read it out as a question. Never answer it, never add, drop or comment on anything.'}]}}}));
-        w.onmessage = async ev => { const m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text());
-          if (m.setupComplete) return ok();
-          for (const p of m.serverContent?.modelTurn?.parts || []) if (p.inlineData?.data && on) play(p.inlineData.data, +(p.inlineData.mimeType.match(/rate=(\d+)/)?.[1] || 24000)) };
-        w.onclose = () => { tts = null; ttsReady = null }; w.onerror = no;
-        setTimeout(() => no(new Error('slow')), 6000);
-      });
-      tts = w; return w;
-    })().catch(e => { ttsReady = null; throw e });
-    return ttsReady;
+  // ---------- speaking: Cloudflare's free voice reads Claude's words, a sentence at a time, in order ----------
+  let say1 = Promise.resolve();
+  function speakText(text) {
+    for (const part of text.match(/[^.!?]+[.!?]*/g) || [text]) {
+      const t = part.trim(); if (!t) continue;
+      const audio = fetch('/api/one/speak', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text: t})}).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+      say1 = say1.then(async () => { const b = await audio; if (!b || !on) return;
+        try { play(await ctx.decodeAudioData(b)) } catch {} });
+    }
   }
-  async function speakText(text) {
-    try { const w = await ttsConnect(); w.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: 'Read this script aloud, word for word:\n"' + text + '"'}]}], turnComplete: true}})) }  // framed as a script: bare questions got answered instead of read
-    catch { if (window.speechSynthesis) { const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; mood('talking'); u.onend = () => on && mood('listening'); speechSynthesis.speak(u) } }  // fallback: the browser's own voice
-  }
-  function play(b64, rate) {
-    const s = atob(b64), n = s.length >> 1, buf = ctx.createBuffer(1, n, rate), ch = buf.getChannelData(0);
-    for (let i = 0; i < n; i++) { const v = s.charCodeAt(2 * i) | s.charCodeAt(2 * i + 1) << 8; ch[i] = (v > 32767 ? v - 65536 : v) / 32768 }
+  function play(buf) {
     const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
     playhead = Math.max(playhead, ctx.currentTime + 0.05); src.start(playhead); playhead += buf.duration;
     playing.push(src); mood('talking');
@@ -109,10 +92,12 @@
   function stopPlayback() { playing.forEach(s => { try { s.stop() } catch {} }); playing = []; playhead = 0 }
 
   // ---------- the call ----------
+  let extra = {};
   function brief() {
     const lines = queue().filter(x => x.kind !== 'claude').slice(0, 30).map(x => { const c = x.kind === 'desk' ? deskById(x.desk) : null, t = c ? null : threads[x.thread], id = c ? c.id : t?.id, n = window.chatNote?.(id) || {};
       return `- [${id}] ${projOf(x) || 'other'} · "${c ? c.title : t?.name}": ${n.stands || (c ? c.summary : x.text) || ''}${n.open?.length ? ' | open: ' + n.open.join(' / ') : (c?.needs ? ' | open: ' + c.needs : '')}${c?.cli ? ` (cliSessionId ${c.cli}, folder ${c.folder})` : ''}` });
-    return `(Kamal just opened a call on the Unwall canvas. What waits on him right now, most important first:\n${lines.join('\n')}\n\nThe page already said hi to him, so don't greet: start straight with the first thing. Show it with a chat block.)`;
+    const now = new Date().toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hour12: true});
+    return `(Kamal just opened a call on the Unwall canvas. It is ${now} in India.\nHis goals: ${extra.goals || '(none)'}\nHis project priority: ${(extra.order || []).join(', ')}\nHis calendar:\n${extra.today || '(not loaded)'}\n\nWhat waits on him right now:\n${lines.join('\n')}\n\nThe page already said hi. You lead: in two short sentences say the plan for this call (the 3 most important things), show it as a steps block, then start on the first. Never ask him what's next.)`;
   }
   async function startCall() {
     if (on) return;
@@ -129,12 +114,13 @@
     cursor = (r.stream?.at(-1)?.id) || (typeof last !== 'undefined' ? last : 0);
     cursor = Math.max(cursor, typeof last !== 'undefined' ? last : 0);
     $('me').classList.remove('ringing'); mood('thinking'); say('Waking up Claude…');
+    extra = {goals: r.settings?.goals, order: r.jorder?.order, today: await fetch('/api/one/notes').then(r => r.json()).then(r => r.notes?.today?.text).catch(() => '')};
     post('/api/one/voice-turn', {text: brief(), fresh: true}); speakText('Hey Kamal. One sec, pulling up what needs you.');
     pollVoice();
   }
   function endCall() {
     if (!on) return;
-    on = false; clearTimeout(polling); stopPlayback(); try { tts?.close() } catch {}
+    on = false; clearTimeout(polling); stopPlayback(); say1 = Promise.resolve();
     mic?.getTracks().forEach(t => t.stop()); try { ctx?.close() } catch {}
     document.body.classList.remove('oncall'); $('me').classList.remove('ringing'); mood(''); window.hideShow?.();
     post('/api/one/voice-turn', {text: '(Kamal hung up. Keep any background work going; tell him next time.)'});

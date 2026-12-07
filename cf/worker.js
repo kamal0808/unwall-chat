@@ -96,6 +96,17 @@ export default {
       const t = await r.json().catch(() => ({}));
       return t.name ? json({token: t.name, model: env.GEMINI_LIVE_MODEL || 'gemini-3.8-live'}) : json({error: 'token failed', status: r.status}, 502);
     }
+    // free voice for calls: Cloudflare's own text-to-speech, so calls don't need Gemini
+    if (url.pathname === '/api/one/speak' && req.method === 'POST') {
+      const {text, model} = await req.json().catch(() => ({}));
+      if (!text || String(text).length > 2000) return json({error: 'bad text'}, 400);
+      const m = model || '@cf/deepgram/aura-2-en', t0 = Date.now();
+      try {
+        const out = await env.AI.run(m, m.includes('melotts') ? {prompt: String(text), lang: 'en'} : {text: String(text), speaker: 'thalia'}, {returnRawResponse: !m.includes('melotts')});
+        if (out instanceof Response) return new Response(out.body, {headers: {'content-type': out.headers.get('content-type') || 'audio/mpeg', 'x-ms': String(Date.now() - t0)}});
+        return json({audio: out.audio, ms: Date.now() - t0});
+      } catch (e) { return json({error: String(e.message || e), model: m}, 502) }
+    }
     // the first YouTube result for a search, so the call can play a video on the canvas
     if (url.pathname === '/api/one/yt' && req.method === 'GET') {
       const q = (url.searchParams.get('q') || '').slice(0, 200);
