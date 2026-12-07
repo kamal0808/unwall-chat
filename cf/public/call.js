@@ -45,7 +45,7 @@
   async function context(list) {
     await window.loadNotes?.();
     list = list.filter(i => !i.client);
-    const deep = list.slice(0, 6), got = await Promise.all(deep.map(i => turnsOf(i.id, 8).catch(() => '')));
+    const deep = list.slice(0, 2), got = await Promise.all(deep.map(i => turnsOf(i.id, 4).catch(() => '')));
     return list.map((i, k) => { const n = window.chatNote?.(i.id) || {};
       return `### [${i.id}] ${i.title}` + (n.stands ? `\nWhere it stands: ${n.stands}` : '') + (n.open?.length ? `\nOpen for Kamal: ${n.open.join(' | ')}` : '') +
         (n.media?.length ? `\nOn screen when shown: ${n.media.filter(m => m.kind === 'image').length} images, links: ${n.media.filter(m => m.kind === 'link').map(m => m.title || m.url).join('; ')}` : '') +
