@@ -18,6 +18,7 @@
 #vis .stands { font: 500 16px/1.45 Georgia, serif; margin: 0 0 8px; }
 #vis .q { padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--warn) 14%, transparent); margin-top: 6px; font-size: 14px; cursor: pointer; }
 #vis .q.now { outline: 2px solid var(--accent); }
+#vis .logos { display: flex; gap: 8px; margin-bottom: 8px; } #vis .logos img { width: 32px; height: 32px; border-radius: 8px; background: #fff; padding: 3px; }
 #vis .shot { display: block; width: 100%; border-radius: 10px; cursor: zoom-in; }
 #vis .lk { display: block; text-decoration: none; color: inherit; }
 #vis .lk .im { height: 110px; border-radius: 10px; background: var(--bubble) center/cover; margin-bottom: 8px; }
@@ -44,6 +45,17 @@ body.oncall #says { left: 50% !important; top: auto !important; bottom: 64px; tr
     for (let c = 0; c < cols; c++) for (const row of [0, 1]) out.push({x: cx - r - gap - (c + 1) * w - c * gap, y: 70 + row * (h + gap), w, h});
     return out;
   }
+  // well-known services named on a card get their logo beside it, so a card reads at a glance
+  const BRANDS = {digilocker: 'digilocker.gov.in', bitwarden: 'bitwarden.com', github: 'github.com', reddit: 'reddit.com', whatsapp: 'whatsapp.com', cloudflare: 'cloudflare.com',
+    'aditya birla': 'adityabirlacapital.com', razorpay: 'razorpay.com', google: 'google.com', gmail: 'gmail.com', linkedin: 'linkedin.com', shopify: 'shopify.com', 'play store': 'play.google.com',
+    'play console': 'play.google.com', aadhaar: 'uidai.gov.in', ideato: 'ideato.social', composio: 'composio.dev', vercel: 'vercel.com', supabase: 'supabase.com', youtube: 'youtube.com', instagram: 'instagram.com', x: 'x.com'};
+  function logos(el) {
+    const text = el.innerHTML.replace(/<[^>]+>/g, ' ').toLowerCase(), found = Object.entries(BRANDS).filter(([k]) => new RegExp(`\\b${k}\\b`).test(text)).slice(0, 5);
+    if (!found.length) return;
+    const row = document.createElement('div'); row.className = 'logos';
+    row.innerHTML = found.map(([k, d]) => `<img src="https://www.google.com/s2/favicons?domain=${d}&sz=64" alt="${esc(k)}" title="${esc(k)}">`).join('');
+    el.prepend(row);
+  }
   let shown = [];  // [{el, id, pageId}]
   function place(html, opt = {}) {
     const S = slots(), i = shown.length < S.length ? shown.length : 0;
@@ -51,7 +63,7 @@ body.oncall #says { left: 50% !important; top: auto !important; bottom: 64px; tr
     const s = S[shown.length] || S[i], el = document.createElement('div');
     el.className = 'slot in' + (opt.page ? ' page' : '');
     el.style.cssText = `left:${s.x}px;top:${s.y}px;--w:${s.w}px;--h:${s.h}px;--fx:${-s.x - s.w / 2}px;--fy:${-s.y - s.h / 2}px` + (opt.colour ? `;--c:${opt.colour}` : '');
-    el.innerHTML = html; box.appendChild(el);
+    el.innerHTML = html; logos(el); box.appendChild(el);
     const it = {el, id: opt.id || null, pageId: null, url: opt.url || opt.page || null};
     shown.push(it); requestAnimationFrame(reflow);
     if (opt.page && window.unwallShell?.isShell) { it.pageId = 'p' + Math.random().toString(36).slice(2); requestAnimationFrame(() => { const r = el.querySelector('.hole').getBoundingClientRect(); window.unwallShell.open(it.pageId, opt.page, {x: r.left, y: r.top, width: r.width, height: r.height}) }) }
