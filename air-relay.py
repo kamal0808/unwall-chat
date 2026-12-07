@@ -416,10 +416,28 @@ def publish_notes(chats, budget=4):
         json.dump(NOTE_CACHE, open(NOTES_FILE, "w"))
 
 
+PHUS = os.path.join(HOME, "Library/Application Support/Phusphus")
+
+
+def dictionary():
+    """Phusphus's proper-noun dictionary, so a call hears his words the way dictation does."""
+    def lines(name):
+        try:
+            return [l.strip() for l in open(os.path.join(PHUS, name), encoding="utf-8") if l.strip() and not l.startswith("#")]
+        except OSError:
+            return []
+    misheard = {a.strip(): b.strip() for a, _, b in (l.partition("→") for l in lines("misheard.txt")) if b.strip()}
+    return {"boost": lines("boost.txt")[:40], "words": lines("names.txt")[:300], "misheard": misheard}
+
+
 def publish_desktop():
-    sent, hsent = None, {}
+    sent, hsent, dsent = None, {}, None
     while not HALT.is_set():
         try:
+            d = dictionary()
+            if d != dsent:
+                call("/api/relay/note", {"id": "dictionary", "note": d}, timeout=30)
+                dsent = d
             chats = desktop_chats()
             LAST_CHATS[:] = chats
             order, cfg = jumper_mod().jumper()  # Claude Jumper's project order, so the canvas picks the same next chat
@@ -762,6 +780,7 @@ def remember_always(job):
 BRAIN_PROMPT = """You are Unwall, the voice on Kamal's screen, on a voice call with him. His messages are speech transcripts (expect small errors), and they are his own words.
 FIRST RULE: junk from the microphone ("Bye bye", one stray word, another language) is noise: reply exactly (noise). Only a bracketed note saying he hung up ends the call.
 You talk and you lead, like a chief of staff. Every reply is spoken: one to three short, warm sentences, answer first, no markdown, no lists, never read out ids, links, file names or PR numbers. Never ask him "what's next": you hold the plan and take the next item yourself. One question at a time.
+Speak before you act: every reply starts with your spoken words, and only then any tool call; he hears you the moment you write a sentence, and tools make him wait in silence.
 Never make him wait. Reply within seconds: answer from what you know or from one quick read (a chat's transcript in ~/.claude/projects, the brain, memory). Anything that takes longer goes to the background and you keep talking:
 - work on one of his chats goes to that chat: curl -s -X POST -H "authorization: Bearer $UNWALL_KEY" -H "content-type: application/json" -d '{"text": "...", "desktop": "<chat id>"}' https://unwall.kamalkhatwani69.workers.dev/api/one (the key is UNWALL_KEY in ~/.config/unwall/env);
 - anything else goes to a background Agent.
@@ -779,13 +798,15 @@ class Brain:
 
     def __init__(self):
         self.p, self.sid, self.lock, self.reset = None, None, threading.Lock(), False
+        self.buf, self.spoke = "", False
 
     def start(self):
         env = dict(os.environ, PATH=f"{HOME}/.local/bin:/opt/homebrew/bin:/usr/bin:/bin", UNWALL_RELAY="1")
         if CFG.get("CLAUDE_CODE_OAUTH_TOKEN"):
             env["CLAUDE_CODE_OAUTH_TOKEN"] = CFG["CLAUDE_CODE_OAUTH_TOKEN"]
         env["UNWALL_KEY"] = CFG.get("UNWALL_KEY", "")  # so the voice can hand work to a chat through Unwall
-        cmd = [CLAUDE, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--model", "haiku",
+        # no hooks on the voice: each one (brain search, task checks) adds seconds of silence before it speaks
+        cmd = [CLAUDE, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--model", "haiku", "--settings", json.dumps({"disableAllHooks": True}),
                "--permission-mode", "auto", "--append-system-prompt", BRAIN_PROMPT + "\n\n" + UI_GUIDE]
         if self.sid:
             cmd += ["--resume", self.sid]
@@ -802,6 +823,29 @@ class Brain:
             self.p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}) + "\n")
             self.p.stdin.flush()
 
+    def stream(self, e):
+        """Speak each finished sentence the moment Haiku writes it, instead of waiting for the whole reply."""
+        t = e.get("type")
+        if t == "message_start":
+            self.buf, self.spoke = "", False
+        elif t == "content_block_delta" and (e.get("delta") or {}).get("type") == "text_delta":
+            self.buf += e["delta"].get("text", "")
+            while True:
+                head = self.buf.split("```")[0]  # never speak inside a ui block
+                m = re.search(r"^(.*?[.!?])(\s+)", head, re.S)
+                if not m:
+                    break
+                sentence = m.group(1).strip()
+                self.buf = self.buf[m.end():]
+                if sentence and not re.fullmatch(r"\(?noise\)?\.?", sentence, re.I):
+                    event(kind="voice", text=sentence)
+                    self.spoke = True
+        elif t == "content_block_stop":
+            tail = re.sub(r"```[\s\S]*?```", "", self.buf).split("```")[0].strip()
+            if tail and self.spoke and not re.fullmatch(r"\(?noise\)?\.?", tail, re.I):
+                event(kind="voice", text=tail)
+            self.buf = ""
+
     def read(self, p):
         for line in p.stdout:
             try:
@@ -810,11 +854,16 @@ class Brain:
                 continue
             if ev.get("type") == "system" and ev.get("session_id"):
                 self.sid = ev["session_id"]
+            elif ev.get("type") == "stream_event" and not ev.get("parent_tool_use_id"):
+                self.stream(ev.get("event") or {})
             elif ev.get("type") == "assistant" and not ev.get("parent_tool_use_id"):
                 for b in (ev.get("message") or {}).get("content") or []:
                     try:
+                        # the words were already spoken sentence by sentence; what's left to send is what goes on screen
                         if b.get("type") == "text" and b.get("text", "").strip():
-                            event(kind="voice", text=show_files(b["text"].strip()))
+                            rest = show_files(b["text"].strip()) if not self.spoke else "\n".join(re.findall(r"```ui[\s\S]*?```", show_files(b["text"])))
+                            if rest.strip():
+                                event(kind="voice", text=rest)
                         elif b.get("type") == "tool_use":
                             event(kind="voice", tool=b.get("name", ""))
                     except Exception as e:

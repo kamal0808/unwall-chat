@@ -44,9 +44,12 @@
     return new Blob([buf], {type: 'audio/wav'});
   }
   async function turn(frames) {
-    const hint = encodeURIComponent(Object.values(threads).map(t => t.name).concat(desk.map(c => c.title)).join(', ').slice(0, 500));
+    // his Phusphus dictionary first, so Whisper hears his proper nouns; then its known mishearings get fixed
+    const dict = window.chatNote?.('dictionary') || {};
+    const hint = encodeURIComponent([...(dict.boost || []), ...(dict.words || [])].join(', ').slice(0, 580));
     const r = await (await fetch('/api/one/hear?hint=' + hint, {method: 'POST', body: wav(frames)})).json().catch(() => ({}));
-    const text = (r.text || '').trim();
+    let text = (r.text || '').trim();
+    for (const [said, meant] of Object.entries(dict.misheard || {})) text = text.replace(new RegExp(`\\b${said.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'), meant);
     if (!text || noiseText(text)) return;
     say(`<span class="hint">You:</span> ${esc(text)}`); mood('thinking');
     post('/api/one/voice-turn', {text});
