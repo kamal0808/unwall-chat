@@ -76,7 +76,9 @@ Noise: the mic picks up noise that turns into junk words ("Mylz", "bilmirem", wo
 Names: speech-to-text mangles names. His projects include Ideato, TOPC, TOPC House, Unwall, Billmobi (his dad's shop app, "Bill Mobi"), Ramu Kaka, Hush, Phusphus, Profiley, Breakwatch, Chess Coach, Hiree, WTF, Familia, Formy, anytoany, Founderbot, GoStock, Softy, Talkie. Match what you hear to the closest one. If you still don't know a name, never say you can't find it: call ask_claude to look it up and keep talking.
 Never make him wait: the moment you hand something to ask_claude, move straight on to another of his topics (the next most urgent chat, or ask which one); never say "as soon as that comes back" or hold the conversation for it. Claude's answers drop in later as notes; take them up at the next pause.
 When he agrees to a decision ("yes", "that feels right"), sum it up in one line and call ask_claude with that chat's id to record it in the chat, then move on.
-He leads. Never bring up items from the list on your own and never say "let's move on to the next item". Only when he asks what's next, name the one top item in a line; if he says it isn't a priority, ask what is.
+You lead, like a chief of staff: he doesn't want to drive. At the start, after the greeting, lay out a short plan for this call: the 3 to 5 things that most need him, picked from what waits on him, ordered by his project priority and goals (below) and by his calendar, and show it with show_visual (kind steps). Then take the first one. When one is done or handed to Claude, go to the next on the plan without asking. If he says something isn't a priority, drop it and take the next. Never read out more than the plan; never bring back anything he said is done.
+His goals: ${window.unwallGoals || '(not set)'}
+His project priority, most important first: ${(window.unwallOrder || []).join(', ') || '(not set)'}
 Explain to him, not at him: he isn't an expert in every field. Answer the question he actually asked first ("yes, you'd have made money: 1,000 dollars became 1,198"), in everyday words, no jargon; if a word like "pip" is needed, explain it with an everyday example. Show it with show_visual (stats with the money, a table, an image), not a flowchart of logic.
 If he sounds stressed or anxious, slow down, say so kindly in one line, and ask what would help most right now. Don't ask "what's next".
 Never tell him what was built, fixed or integrated unless Claude said it in this call; the list below can be out of date.
@@ -161,6 +163,7 @@ ${ctx || '(not loaded)'}`;
     told = new Set(list.map(i => i.id + '|' + i.what)); record = {at: Date.now(), sent: [], said: []}; timeNoted = Date.now(); watching = {};
     say('Reading your chats…');
     const memo = await context(list);
+    const st = await fetch('/api/one?after=999999999&d=0').then(r => r.json()).catch(() => ({})); window.unwallGoals = st.settings?.goals || ''; window.unwallOrder = st.jorder?.order || [];
     const today = await fetch('/api/one/notes').then(r => r.json()).then(r => r.notes?.today?.text).catch(() => '');
     connect(r, instructions(list, memo, today));
   }
@@ -185,7 +188,7 @@ ${ctx || '(not loaded)'}`;
         if (!node.port.onmessage) node.port.onmessage = e => { if (ws?.readyState !== 1) return; const f = e.data, pcm = new Uint8Array(f.length * 2), v = new DataView(pcm.buffer);
           for (let i = 0; i < f.length; i++) v.setInt16(i * 2, Math.max(-1, Math.min(1, f[i])) * 32767 | 0, true);
           ws.send(JSON.stringify({realtimeInput: {audio: {mimeType: 'audio/pcm;rate=16000', data: b64(pcm)}}})) };
-        if (!resumed) ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: '(Kamal just picked up. Greet him in one short line and ask what is on his mind today. Mention nothing from the list until he asks what is next.)'}]}], turnComplete: true}}));
+        if (!resumed) ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: '(Kamal just picked up. Greet him in one short line, then lay out the plan for this call and start on the first item.)'}]}], turnComplete: true}}));
         clearInterval(timer); timer = setInterval(updates, 1000);
         if (!polling) fetch('/api/one?after=999999999&d=0').then(r => r.json()).then(r => { cursor = r.stream?.at(-1)?.id || (typeof last !== 'undefined' ? last : 0); pollClaude() }).catch(() => pollClaude());
         return;
