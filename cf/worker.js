@@ -8,8 +8,16 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    // live hearing on a call: a browser WebSocket can't send the key, so it brings a one-minute ticket signed with it
+    if (url.pathname === '/api/one/listen' && req.headers.get('upgrade') === 'websocket') {
+      const [ts, sig] = (url.searchParams.get('t') || '').split('.');
+      if (!ts || Date.now() - Number(ts) > 60000 || sig !== await sign(env.UNWALL_KEY, ts)) return json({error: 'locked'}, 401);
+      // Deepgram Flux: streaming speech-to-text that also says when he has finished his turn, so nothing waits on a silence timer
+      return env.AI.run('@cf/deepgram/flux', {encoding: 'linear16', sample_rate: '16000', eot_threshold: '0.7', eager_eot_threshold: '0.4', eot_timeout_ms: '3000'}, {websocket: true});
+    }
     // one key for the page and the relay; the page keeps it in localStorage
     if (req.headers.get('authorization') !== `Bearer ${env.UNWALL_KEY}`) return json({error: 'locked'}, 401);
+    if (url.pathname === '/api/one/listen-ticket') { const ts = String(Date.now()); return json({t: `${ts}.${await sign(env.UNWALL_KEY, ts)}`}) }
     // chat media: the relay uploads images from transcripts, the page reads them back (R2)
     if (url.pathname === '/api/relay/media' && req.method === 'POST') {
       const name = url.searchParams.get('name') || '', ct = req.headers.get('content-type') || '';
@@ -98,8 +106,13 @@ export default {
     }
     // free voice for calls: Cloudflare's own text-to-speech, so calls don't need Gemini
     if (url.pathname === '/api/one/speak' && req.method === 'POST') {
-      const {text, model} = await req.json().catch(() => ({}));
+      const {text, model, pcm} = await req.json().catch(() => ({}));
       if (!text || String(text).length > 2000) return json({error: 'bad text'}, 400);
+      // pcm: raw 24 kHz 16-bit audio, streamed, so the page starts playing the first bytes instead of waiting for the whole clip
+      if (pcm) try {
+        const out = await env.AI.run('@cf/deepgram/aura-2-en', {text: String(text), speaker: 'thalia', encoding: 'linear16', container: 'none', sample_rate: 24000}, {returnRawResponse: true});
+        return new Response(out.body, {headers: {'content-type': 'audio/l16;rate=24000'}});
+      } catch (e) { return json({error: String(e.message || e)}, 502) }
       const m = model || '@cf/deepgram/aura-2-en', t0 = Date.now();
       try {
         const out = await env.AI.run(m, m.includes('melotts') ? {prompt: String(text), lang: 'en'} : {text: String(text), speaker: 'thalia'}, {returnRawResponse: !m.includes('melotts')});
@@ -119,6 +132,11 @@ export default {
   },
 };
 
+async function sign(key, msg) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg)))].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
 export class Box extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -129,7 +147,11 @@ export class Box extends DurableObject {
     });
   }
   save() { return this.ctx.storage.put('s', this.s) }
-  push(item) { const it = {id: ++this.s.seq, at: Date.now(), ...item}; this.s.stream.push(it); this.s.stream = this.s.stream.slice(-500); return it }
+  push(item) {
+    const it = {id: ++this.s.seq, at: Date.now(), ...item}; this.s.stream.push(it); this.s.stream = this.s.stream.slice(-500);
+    if (it.kind === 'voice') { const r = this.listeners || []; this.listeners = []; queueMicrotask(() => r.forEach(f => f())) }
+    return it;
+  }
   wake() { const w = this.waiters; this.waiters = []; w.forEach(r => r(false)) }
 
   async fetch(req) {
@@ -137,6 +159,12 @@ export class Box extends DurableObject {
     const url = new URL(req.url), p = url.pathname, s = this.s;
     const body = async () => req.method === 'POST' ? req.json().catch(() => ({})) : {};
 
+    // a call's own feed: only the voice's words, held open until there are some, so a reply reaches the page the moment it's written
+    if (p === '/api/one/voice-wait') {
+      const after = Number(url.searchParams.get('after') || 0), now = () => s.stream.filter(x => x.id > after && x.kind === 'voice');
+      if (!now().length) await new Promise(r => { (this.listeners ||= []).push(r); setTimeout(r, 20000) });
+      return json({stream: now(), seq: s.seq});
+    }
     // the page
     if (p === '/api/one' && req.method === 'GET') {
       const after = Number(url.searchParams.get('after') || 0);

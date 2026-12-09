@@ -10,28 +10,49 @@
       if (this.out.length >= 320) this.port.postMessage(Float32Array.from(this.out.splice(0, 320)));
       return true } }
   registerProcessor('down16k', Down16k);`;
-  let on = false, ctx, mic, node, cursor = 0, polling = null, playing = [], playhead = 0;
+  let on = false, ctx, mic, node, cursor = 0, playing = [], playhead = 0, ws = null, hushed = false;
   let speech = [], speaking = false, silentMs = 0, noise = 0.004, heardMs = 0, loudMs = 0;
   window.callOn = () => on;
   window.callTalking = () => on && talking();
-  window.callHush = () => { stopPlayback(); window.speechSynthesis?.cancel(); mood('listening') };
+  window.callHush = () => { stopPlayback(); hushed = true; mood('listening') };
 
-  // ---------- hearing: a simple voice detector cuts his speech into turns, Whisper writes them down ----------
-  // half-duplex: while it talks (and a moment after) the mic is ignored, so its own voice from the speakers is never heard as him; tap the face to cut it off
-  const talking = () => playing.length > 0 || (ctx && playhead > ctx.currentTime - 0.7) || window.speechSynthesis?.speaking;
+  // ---------- hearing: Deepgram Flux streams his words and says when his turn is over (no silence timer) ----------
+  // falls back to the old way (a loudness detector + Whisper) if the live socket can't open
+  const talking = () => playing.length > 0 || (ctx && playhead > ctx.currentTime - 0.3);
+  let said = [];  // what it said lately, so its own voice leaking into the mic is never taken as his
+  const echo = t => { const w = t.toLowerCase().match(/[a-z']+/g) || [], mine = new Set(said.join(' ').toLowerCase().match(/[a-z']+/g) || []);
+    return w.length > 0 && w.filter(x => mine.has(x)).length / w.length > 0.6 };
+  async function listen() {
+    try {
+      const {t} = await (await fetch('/api/one/listen-ticket')).json();
+      const s = new WebSocket(location.origin.replace(/^http/, 'ws') + '/api/one/listen?t=' + t);
+      s.binaryType = 'arraybuffer';
+      await new Promise((ok, no) => { s.onopen = ok; s.onerror = no; setTimeout(no, 5000) });
+      ws = s; let acked = -1;
+      s.onmessage = e => { let m; try { m = JSON.parse(e.data) } catch { return }
+        const text = (m.transcript || '').trim();
+        if (m.event === 'Update' && talking() && text.split(/\s+/).length >= 3 && !echo(text)) bargeIn();
+        if (m.event === 'EagerEndOfTurn' && text && !echo(text) && acked !== m.turn_index) { acked = m.turn_index; filler('ack') }
+        if (m.event === 'EndOfTurn' && text && !echo(text)) heard(text, acked === m.turn_index); };
+      s.onclose = () => { if (ws === s) { ws = null; if (on) setTimeout(listen, 300) } };
+    } catch { ws = null }
+  }
+  // he started talking over it: stop at once, and drop the rest of that reply
+  function bargeIn() { if (!talking()) return; stopPlayback(); hushed = true; mood('listening') }
   function frame(f) {
+    if (ws?.readyState === 1) { const b = new Int16Array(f.length); for (let i = 0; i < f.length; i++) b[i] = Math.max(-1, Math.min(1, f[i])) * 32767; ws.send(b.buffer); return }
     if (talking()) { speaking = false; speech = []; silentMs = 0; return }
     let e = 0; for (const x of f) e += x * x; const rms = Math.sqrt(e / f.length);
     if (!speaking) noise = noise * .98 + rms * .02;
     const loud = rms > Math.max(0.015, noise * 3);
     if (loud && !speaking) { speaking = true; speech = []; heardMs = 0; loudMs = 0 }
     if (speaking) { speech.push(f); heardMs += 20; if (loud) { loudMs += 20; silentMs = 0 } else silentMs += 20;
-      if (silentMs > 900) { speaking = false; if (loudMs >= 400) turn(speech); speech = [] } }
+      if (silentMs > 700) { speaking = false; if (loudMs >= 400) { filler('ack'); whisper(speech) } speech = [] } }
   }
   // Whisper invents words from noise ("Bye bye", "Outro", "Thank you", other scripts); drop those instead of sending them to Claude
   function noiseText(t) {
     const w = t.toLowerCase().match(/[\p{L}']+/gu) || [];
-    if (!w.length || /[\u0400-\u04FF\u0600-\u06FF\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]/.test(t)) return true;
+    if (!w.length || /[Ѐ-ӿ؀-ۿ぀-ヿ一-鿿가-힯]/.test(t)) return true;
     if (w.length >= 2 && new Set(w).size / w.length <= 0.5) return true;
     return /^(thank you|thanks|thanks for watching|you|bye|bye bye|outro|music|okay bye|subscribe|\.+)$/i.test(w.join(' '));
   }
@@ -43,56 +64,111 @@
     let o = 44; for (const f of frames) for (const x of f) { v.setInt16(o, Math.max(-1, Math.min(1, x)) * 32767, true); o += 2 }
     return new Blob([buf], {type: 'audio/wav'});
   }
-  async function turn(frames) {
-    // his Phusphus dictionary first, so Whisper hears his proper nouns; then its known mishearings get fixed
-    const dict = window.chatNote?.('dictionary') || {};
-    const hint = encodeURIComponent([...(dict.boost || []), ...(dict.words || [])].join(', ').slice(0, 580));
+  const dict = () => window.chatNote?.('dictionary') || {};
+  async function whisper(frames) {
+    const d = dict(), hint = encodeURIComponent([...(d.boost || []), ...(d.words || [])].join(', ').slice(0, 580));
     const r = await (await fetch('/api/one/hear?hint=' + hint, {method: 'POST', body: wav(frames)})).json().catch(() => ({}));
-    let text = (r.text || '').trim();
-    for (const [said, meant] of Object.entries(dict.misheard || {})) text = text.replace(new RegExp(`\\b${said.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'), meant);
+    heard((r.text || '').trim(), true);
+  }
+  let bridge = null;
+  function heard(text, acked) {
+    for (const [s, meant] of Object.entries(dict().misheard || {})) text = text.replace(new RegExp(`\\b${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'), meant);
     if (!text || noiseText(text)) return;
+    hushed = false;
     say(`<span class="hint">You:</span> ${esc(text)}`); mood('thinking');
+    if (!acked) filler('ack');
+    // still nothing to say after a beat: a person fills it ("one sec") instead of going silent
+    clearTimeout(bridge); bridge = setTimeout(() => { if (!talking()) filler('bridge') }, 2200);
     post('/api/one/voice-turn', {text});
   }
 
-  // ---------- Claude's side: its reply comes back through the box as voice events ----------
+  // ---------- fillers: short sounds made once per call, played the instant his turn ends ----------
+  const FILL = {hi: ['Hey Kamal.', 'Hey.'], ack: ['Mm-hm.', 'Okay.', 'Right.', 'Got it.', 'Mm.'], bridge: ['One sec.', 'Let me see.', 'Hmm, let me check.', 'Pulling that up.']};
+  let fills = {hi: [], ack: [], bridge: []}, lastFill = '';
+  async function loadFills() {
+    for (const k in FILL) fills[k] = (await Promise.all(FILL[k].map(async t => { const b = await pcmClip(t); return b && {t, b} }))).filter(Boolean);
+  }
+  function filler(kind) {
+    if (!on || talking()) return;
+    const opts = fills[kind].filter(x => x.t !== lastFill); if (!opts.length) return;
+    const f = opts[Math.floor(Math.random() * opts.length)]; lastFill = f.t; play(f.b);
+  }
+
+  // ---------- Claude's side: its reply arrives on a held-open feed the moment each sentence is written ----------
   async function pollVoice() {
-    if (!on) return;
-    try {
-      const r = await (await fetch(`/api/one?after=${cursor}&d=${typeof deskAt !== 'undefined' ? deskAt : 0}`)).json();
-      for (const e of r.stream || []) { cursor = Math.max(cursor, e.id); if (e.kind === 'voice') onVoice(e) }
-    } catch {}
-    polling = setTimeout(pollVoice, 700);
+    while (on) {
+      try {
+        const r = await (await fetch(`/api/one/voice-wait?after=${cursor}`)).json();
+        for (const e of r.stream || []) { cursor = Math.max(cursor, e.id); onVoice(e) }
+      } catch { await new Promise(r => setTimeout(r, 500)) }
+    }
   }
   function onVoice(e) {
-    if (e.tool) { mood('thinking'); say(`<span class="hint">Working: ${esc(e.tool)}…</span>`); return }
-    if (e.done) { if (!playing.length) mood('listening'); return }
+    if (e.tool) { mood('thinking'); say(`<span class="hint">Working: ${esc(e.tool)}…</span>`); if (!talking()) filler('bridge'); return }
+    if (e.done) { hushed = false; if (!playing.length) mood('listening'); return }
+    if (hushed) return;
     const text = e.text || '';
     for (const m of text.matchAll(/```ui\s*\n([\s\S]*?)```/g)) {
       let blocks; try { blocks = JSON.parse(m[1]) } catch { continue }
-      for (const b of [].concat(blocks)) b.type === 'chat' ? window.showChat?.(b.id) : window.showVisual?.({...b, kind: b.type, src: b.src || b.url});
+      for (const b of [].concat(blocks)) b.type === 'chat' ? window.showChat?.(b.id) : b.type === 'queue' ? window.showQueue?.(b) : window.showVisual?.({...b, kind: b.type, src: b.src || b.url});
     }
     const spoken = text.replace(/```[\s\S]*?```/g, '').replace(/[*_`#>|]/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').trim();
-    if (spoken && !/^\(?noise\)?\.?$/i.test(spoken)) { say(esc(spoken)); speakText(spoken) }
+    if (spoken && !/^\(?(noise|ok)\)?\.?$/i.test(spoken)) { clearTimeout(bridge); say(esc(spoken)); speakText(spoken) }
   }
 
-  // ---------- speaking: Cloudflare's free voice reads Claude's words, a sentence at a time, in order ----------
+  // ---------- speaking: Cloudflare's voice streams raw audio; each sentence starts playing on its first bytes, in order ----------
+  function pcmStream(text, onChunk) {
+    return fetch('/api/one/speak', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text, pcm: true})}).then(async r => {
+      if (!r.ok || !r.body) return;
+      const rd = r.body.getReader(); let left = null;
+      for (;;) { const {done, value} = await rd.read(); if (done) break;
+        let u = value; if (left) { u = new Uint8Array(left.length + value.length); u.set(left); u.set(value, left.length); left = null }
+        if (u.length % 2) { left = u.slice(-1); u = u.subarray(0, u.length - 1) }
+        if (!u.length) continue;
+        const i16 = new Int16Array(u.buffer.slice(u.byteOffset, u.byteOffset + u.length)), f = new Float32Array(i16.length);
+        for (let i = 0; i < i16.length; i++) f[i] = i16[i] / 32768;
+        onChunk(f) }
+    }).catch(() => {});
+  }
+  async function pcmClip(text) {
+    const parts = []; await pcmStream(text, f => parts.push(f));
+    const n = parts.reduce((a, p) => a + p.length, 0); if (!n || !ctx) return null;
+    const b = ctx.createBuffer(1, n, 24000), d = b.getChannelData(0); let o = 0; for (const p of parts) { d.set(p, o); o += p.length } return b;
+  }
   let say1 = Promise.resolve();
   function speakText(text) {
+    said = said.concat(text).slice(-6);
     for (const part of text.match(/[^.!?]+[.!?]*/g) || [text]) {
       const t = part.trim(); if (!t) continue;
-      const audio = fetch('/api/one/speak', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({text: t})}).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
-      say1 = say1.then(async () => { const b = await audio; if (!b || !on) return;
-        try { play(await ctx.decodeAudioData(b)) } catch {} });
+      // fetch now, play in turn: chunks wait in a list until the sentence before has been scheduled
+      const q = {chunks: [], done: false, wake: null};
+      pcmStream(t, f => { q.chunks.push(f); q.wake?.() }).then(() => { q.done = true; q.wake?.() });
+      say1 = say1.then(async () => {
+        for (;;) {
+          while (q.chunks.length) { const f = q.chunks.shift(); if (!on || hushed) continue; const b = ctx.createBuffer(1, f.length, 24000); b.getChannelData(0).set(f); play(b) }
+          if (q.done) return;
+          await new Promise(r => q.wake = r); q.wake = null;
+        }
+      });
     }
   }
   function play(buf) {
     const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
-    playhead = Math.max(playhead, ctx.currentTime + 0.05); src.start(playhead); playhead += buf.duration;
+    playhead = Math.max(playhead, ctx.currentTime + 0.03); src.start(playhead); playhead += buf.duration;
     playing.push(src); mood('talking');
     src.onended = () => { playing = playing.filter(x => x !== src); if (!playing.length && on) mood('listening') };
   }
   function stopPlayback() { playing.forEach(s => { try { s.stop() } catch {} }); playing = []; playhead = 0 }
+
+  // ---------- the queue it drives, pinned on screen; tap an item to make it the current one ----------
+  window.showQueue = q => {
+    let el = document.getElementById('callq');
+    if (!el) { el = document.createElement('div'); el.id = 'callq'; document.body.appendChild(el);
+      el.style.cssText = 'position:fixed;top:16px;left:16px;z-index:50;max-width:260px;padding:10px 12px;border-radius:14px;background:rgba(20,20,24,.82);color:#fff;font:13px/1.45 Figtree,system-ui,sans-serif;backdrop-filter:blur(8px)' }
+    el.innerHTML = '<div style="opacity:.6;font-size:11px;letter-spacing:.08em;margin-bottom:4px">NOW · NEXT</div>' + (q.items || []).map(i =>
+      `<div data-id="${esc(i.id || '')}" style="cursor:pointer;padding:2px 0;${i.id === q.now ? 'font-weight:700' : 'opacity:.7'}">${i.id === q.now ? '▶ ' : '· '}${esc(i.label || '')}</div>`).join('');
+    el.onclick = e => { const d = e.target.closest('[data-id]'); if (d) window.tellCall(`(Kamal tapped "${d.textContent.replace(/^[▶·]\s*/, '')}" [${d.dataset.id}] in the queue: make it the current item now.)`) };
+  };
 
   // ---------- the call ----------
   let extra = {};
@@ -100,7 +176,7 @@
     const lines = queue().filter(x => x.kind !== 'claude').slice(0, 30).map(x => { const c = x.kind === 'desk' ? deskById(x.desk) : null, t = c ? null : threads[x.thread], id = c ? c.id : t?.id, n = window.chatNote?.(id) || {};
       return `- [${id}] ${projOf(x) || 'other'} · "${c ? c.title : t?.name}": ${n.stands || (c ? c.summary : x.text) || ''}${n.open?.length ? ' | open: ' + n.open.join(' / ') : (c?.needs ? ' | open: ' + c.needs : '')}${c?.cli ? ` (cliSessionId ${c.cli}, folder ${c.folder})` : ''}` });
     const now = new Date().toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hour12: true});
-    return `(Kamal just opened a call on the Unwall canvas. It is ${now} in India.\nHis goals: ${extra.goals || '(none)'}\nHis project priority: ${(extra.order || []).join(', ')}\nHis calendar:\n${extra.today || '(not loaded)'}\n\nWhat waits on him right now:\n${lines.join('\n')}\n\nThe page already said hi. You lead: in two short sentences say the plan for this call (the 3 most important things), show it as a steps block, then start on the first. Never ask him what's next.)`;
+    return `(Kamal just opened a call on the Unwall canvas. It is ${now} in India.\nHis goals: ${extra.goals || '(none)'}\nHis project priority: ${(extra.order || []).join(', ')}\nHis calendar:\n${extra.today || '(not loaded)'}\n\nWhat waits on him right now:\n${lines.join('\n')}\n\nThe page already said hi. Open with one short line about him (the hour, what he's been in today), not a task. Then build the queue from what waits on him (real work only, his project priority first), show it as a queue block, and start driving the top item in the same reply.)`;
   }
   async function startCall() {
     if (on) return;
@@ -112,20 +188,21 @@
     await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], {type: 'application/javascript'})));
     node = new AudioWorkletNode(ctx, 'down16k'); ctx.createMediaStreamSource(mic).connect(node);
     node.port.onmessage = e => on && frame(e.data);
+    listen(); loadFills().then(() => filler('hi'));  // a hello the instant it connects; Claude's first line follows
     await window.loadNotes?.();
     const r = await (await fetch(`/api/one?after=999999999&d=0`)).json().catch(() => ({}));
     cursor = (r.stream?.at(-1)?.id) || (typeof last !== 'undefined' ? last : 0);
     cursor = Math.max(cursor, typeof last !== 'undefined' ? last : 0);
     $('me').classList.remove('ringing'); mood('thinking'); say('Waking up Claude…');
     extra = {goals: r.settings?.goals, order: r.jorder?.order, today: await fetch('/api/one/notes').then(r => r.json()).then(r => r.notes?.today?.text).catch(() => '')};
-    post('/api/one/voice-turn', {text: brief(), fresh: true}); speakText('Hey Kamal. One sec, pulling up what needs you.');
+    post('/api/one/voice-turn', {text: brief(), fresh: true});
     pollVoice();
   }
   function endCall() {
     if (!on) return;
-    on = false; clearTimeout(polling); stopPlayback(); say1 = Promise.resolve();
+    on = false; clearTimeout(bridge); stopPlayback(); say1 = Promise.resolve(); try { ws?.close() } catch {} ws = null;
     mic?.getTracks().forEach(t => t.stop()); try { ctx?.close() } catch {}
-    document.body.classList.remove('oncall'); $('me').classList.remove('ringing'); mood(''); window.hideShow?.();
+    document.body.classList.remove('oncall'); document.getElementById('callq')?.remove(); $('me').classList.remove('ringing'); mood(''); window.hideShow?.();
     post('/api/one/voice-turn', {text: '(Kamal hung up. Keep any background work going; tell him next time.)'});
     say('Bye. Tap me when you want to talk.', 4000);
   }

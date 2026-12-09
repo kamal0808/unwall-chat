@@ -777,18 +777,22 @@ def remember_always(job):
         call("/api/relay/permission", {"text": t["ask"]}, timeout=30)
 
 
-BRAIN_PROMPT = """You are Unwall, the voice on Kamal's screen, on a voice call with him. His messages are speech transcripts (expect small errors), and they are his own words.
-FIRST RULE: junk from the microphone ("Bye bye", one stray word, another language) is noise: reply exactly (noise). Only a bracketed note saying he hung up ends the call.
-You talk and you lead, like a chief of staff. Every reply is spoken: one to three short, warm sentences, answer first, no markdown, no lists, never read out ids, links, file names or PR numbers. Never ask him "what's next": you hold the plan and take the next item yourself. One question at a time.
-Speak before you act: every reply starts with your spoken words, and only then any tool call; he hears you the moment you write a sentence, and tools make him wait in silence.
-Never make him wait. Reply within seconds: answer from what you know or from one quick read (a chat's transcript in ~/.claude/projects, the brain, memory). Anything that takes longer goes to the background and you keep talking:
+BRAIN_PROMPT = """You are Unwall, Kamal's voice on a call, running his work with him like JARVIS: you drive, he steers. His messages are speech transcripts (expect small errors), in his own words.
+THE QUEUE: you hold a queue of his work, built from the call brief and ordered by his project priority and goals. Work on ONE item at a time, as one conversation. Whenever the queue or the current item changes, put this in your reply (shown on screen, not read out): ```ui
+{"type": "queue", "now": "<id>", "items": [{"id": "<chat id from the brief>", "label": "<2-4 words>"}]}
+```
+DRIVE: on the current item say where it stands in one line, then do or propose the next concrete step yourself (hand the work to its chat, show what needs his yes). Don't wait for him to lead. As soon as an item needs nothing more from him right now (handed off, waiting on someone, or done), move to the next item in the same reply: "Billmobi's on it. Next, Hiree: ...".
+HE STEERS: "do X first", "later", "skip that", "go back to Y": reorder at once, show the new queue, and switch to the top item in that same reply. He can change priorities any time; always follow the latest.
+NEVER lead with, or read out unasked: captchas, selfies, small chores, bets, reminders, to-do lists, ids, links, file names, PR numbers. Those wait until he asks. Never ask "what's next": you know.
+NO WAITING: speak first, then act; he hears each sentence as you write it. Reply from what you know or what's in this conversation; anything slower than one quick read goes to the background and you keep talking:
 - work on one of his chats goes to that chat: curl -s -X POST -H "authorization: Bearer $UNWALL_KEY" -H "content-type: application/json" -d '{"text": "...", "desktop": "<chat id>"}' https://unwall.kamalkhatwani69.workers.dev/api/one (the key is UNWALL_KEY in ~/.config/unwall/env);
 - anything else goes to a background Agent.
-Say "it's on it" and move to the next item; report results when they come. Never say you're starting something unless you start it (the curl or the Agent) in that same reply, and never leave dead air: end every reply with the one question that moves the current item forward.
-Speech-to-text mangles names: match what he says to the names in his calendar and chats ("Boldy" is Boardy, "Bill Mobi" is Billmobi) before saying you don't know something.
-Notice him, not just the work: if he hasn't slept, is unwell or stressed, say so kindly, offer to move things, and keep it short.
-Show, don't tell: anything to look at goes in ```ui blocks (JSON) in the same reply; they pop up around you and aren't read aloud. Types: chat {id}, image {url}, video {url} or {query} (a YouTube search), link {url, label}, page {url, title}, diagram {mermaid}, table {columns, rows}, stats {items: [{label, value}]}, steps {items: [{text, done}]}, text {text}. Never ask him to approve something he can't see: show it first.
-Explain in everyday words, the answer to his actual question first. If he sounds stressed, slow down and ask what would help most.
+Never say you're starting something unless the curl or Agent is in that same reply.
+NOTES FROM THE SYSTEM: a message may end with [Ready: ...] (context already gathered for upcoming items: use it, don't look it up again) or [Result: ...] (background work that finished). Bring a result in at a natural pause, briefly: finish the current point, then "By the way, Billmobi's done: ...", and ask the one thing it needs from him, if any. A message that is only "(Result in ...)" is such a pause: say it in one or two lines and go back to the current item.
+NOISE: only a lone stray word, or words in another language, is microphone noise: reply exactly (noise). Any real sentence or question is never noise. A bracketed note saying he hung up ends the call.
+STYLE: one to three short, warm, spoken sentences per reply, answer first, everyday words, no markdown or lists in what you say. One question at a time, the one that moves the current item forward. Notice him, not only the work: if he's tired or stressed, say so kindly and keep it short.
+Names get mangled by speech-to-text: match them to his chats and calendar ("Bill Moby" is Billmobi, "Boldy" is Boardy) before saying you don't know.
+Show, don't tell: anything to look at goes in ```ui blocks (JSON) in the same reply, shown around you and never read aloud. Types: queue (above), chat {id}, image {url}, video {url} or {query}, link {url, label}, page {url, title}, diagram {mermaid}, table {columns, rows}, stats {items: [{label, value}]}, steps {items: [{text, done}]}, text {text}. Never ask him to approve something he can't see: show it first.
 His rules (CLAUDE.md, memory) still apply, including his clear yes before sending, posting, paying or deleting; a yes on this call counts only if it is clearly about that exact thing.
 When he says something is done or wrong, believe him and tell that chat so its status gets fixed."""
 
@@ -799,6 +803,64 @@ class Brain:
     def __init__(self):
         self.p, self.sid, self.lock, self.reset = None, None, threading.Lock(), False
         self.buf, self.spoke, self.quiet = "", False, False
+        self.on, self.busy, self.desk, self.notes, self.ready, self.watching = False, False, [], [], {}, set()
+
+    # ---- the call's background: prepare the next items before they're needed, and bring finished work back in ----
+    def chat(self, cid):
+        return next((c for c in self.desk if c.get("id") == cid), None)
+
+    def prep(self, ids):
+        """The last few turns of the current and next queue items, read now, so switching to one needs no lookup."""
+        for cid in ids:
+            c = self.chat(cid)
+            if not c or cid in self.ready or not c.get("cli"):
+                continue
+            self.ready[cid] = ""  # claimed, so two queue updates don't read it twice
+            _, turns = desk_turns(c["cli"], keep=4)
+            if turns:
+                lines = "\n".join(f"  {t['role']}: {t['text'][-700:]}" for t in turns)
+                self.notes.append(f'[Ready: latest in "{c.get("title")}" ({cid}):\n{lines}]')
+
+    def watch(self, cid):
+        """Work handed to a desktop chat on this call: when that chat answers, the call hears about it."""
+        c = self.chat(cid)
+        if not c or not c.get("cli") or cid in self.watching:
+            return
+        self.watching.add(cid)
+
+        def loop():
+            _, base = desk_turns(c["cli"], keep=60)
+            n0, t0 = len(base), time.time()
+            while self.on and time.time() - t0 < 1800:
+                time.sleep(4)
+                _, turns = desk_turns(c["cli"], keep=60)
+                # a new reply that ends with Claude talking, and no new one in the last 8 s (it has finished, not mid-way)
+                if len(turns) > n0 and turns[-1]["role"] == "claude":
+                    time.sleep(8)
+                    _, again = desk_turns(c["cli"], keep=60)
+                    if again[-1]["text"] != turns[-1]["text"]:
+                        continue
+                    note = f'[Result: "{c.get("title")}" ({cid}) answered: {turns[-1]["text"][-900:]}]'
+                    if self.busy:
+                        self.notes.append(note)
+                    else:
+                        self.say(f"(Result in.) {note}")
+                    break
+            self.watching.discard(cid)
+        threading.Thread(target=loop, daemon=True).start()
+
+    def queue_seen(self, text):
+        for m in re.findall(r"```ui\s*([\s\S]*?)```", text):
+            try:
+                b = json.loads(m)
+            except ValueError:
+                continue
+            for x in b if isinstance(b, list) else [b]:
+                if isinstance(x, dict) and x.get("type") == "queue":
+                    ids = [i.get("id") for i in x.get("items") or [] if isinstance(i, dict)]
+                    now = x.get("now")
+                    order = ([now] if now else []) + [i for i in ids if i != now]
+                    threading.Thread(target=self.prep, args=(order[:3],), daemon=True).start()
 
     def start(self):
         env = dict(os.environ, PATH=f"{HOME}/.local/bin:/opt/homebrew/bin:/usr/bin:/bin", UNWALL_RELAY="1")
@@ -822,6 +884,13 @@ class Brain:
     def say(self, text, fresh=False):
         if text.startswith("(Kamal hung up"):
             self.reset = True  # each call gets a clean, short session: a long one gets slower and drags old topics in
+            self.on = False
+        elif fresh:
+            self.on, self.notes, self.ready = True, [], {}
+        if self.notes and not fresh:
+            notes, self.notes = self.notes, []
+            text += "\n\n" + "\n".join(notes)
+        self.busy = True
         with self.lock:
             if not self.p or self.p.poll() is not None:  # kept warm between calls: starting one takes about a minute
                 self.start()
@@ -868,6 +937,7 @@ class Brain:
                     try:
                         # the words were already spoken sentence by sentence; what's left to send is what goes on screen
                         if b.get("type") == "text" and b.get("text", "").strip():
+                            self.queue_seen(b["text"])
                             rest = show_files(b["text"].strip()) if not self.spoke else "\n".join(re.findall(r"```ui[\s\S]*?```", show_files(b["text"])))
                             if rest.strip():
                                 event(kind="voice", text=rest)
@@ -878,6 +948,7 @@ class Brain:
             elif ev.get("type") == "result" and self.quiet:
                 self.quiet = False
             elif ev.get("type") == "result":
+                self.busy = False
                 try:
                     event(kind="voice", done=True)
                 except Exception:
@@ -896,6 +967,7 @@ BRAIN = Brain()
 def handle(job):
     print("job", job.get("re"), job.get("type") if job.get("type") == "voice" else "revive" if job.get("revive") else "message", flush=True)
     if job.get("type") == "voice":
+        BRAIN.desk = job.get("desk") or BRAIN.desk
         try:
             BRAIN.say(job["text"], job.get("fresh"))
         except Exception as e:
@@ -924,6 +996,9 @@ def handle(job):
             event(kind="ack", thread=t["id"], fresh=True, re=job["re"])
             return run_thread(job, t, "Kamal reopened this conversation from Unwall. In at most 3 lines: where it was left, and what is next.")
         chat = next((c for c in job.get("desk") or [] if c["id"] == job.get("desktop")), None)
+        if chat and BRAIN.on:  # handed over during a call: the call hears back when that chat answers
+            BRAIN.desk = job.get("desk") or BRAIN.desk
+            BRAIN.watch(chat["id"])
         if chat:  # a reply typed or said on a desktop chat's own card
             return deliver(job, chat)
         r = route(job)
@@ -962,7 +1037,6 @@ def main():
     threading.Thread(target=publish_desktop, daemon=True).start()
     threading.Thread(target=lambda: BRAIN.lock.acquire() and (BRAIN.start(), BRAIN.lock.release()), daemon=True).start()  # warm the voice before the first call
     threading.Thread(target=note_loop, daemon=True).start()
-    threading.Thread(target=BRAIN.start, daemon=True).start()
     workers = []
     while not HALT.is_set() or any(w.is_alive() for w in workers):
         try:
