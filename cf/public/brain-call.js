@@ -85,8 +85,8 @@
   // ---------- fillers: short sounds made once per call, played the instant his turn ends ----------
   const FILL = {hi: ['Hey Kamal.', 'Hey.'], ack: ['Mm-hm.', 'Okay.', 'Right.', 'Got it.', 'Mm.'], bridge: ['One sec.', 'Let me see.', 'Hmm, let me check.', 'Pulling that up.']};
   let fills = {hi: [], ack: [], bridge: []}, lastFill = '';
-  async function loadFills() {
-    for (const k in FILL) fills[k] = (await Promise.all(FILL[k].map(async t => { const b = await pcmClip(t); return b && {t, b} }))).filter(Boolean);
+  async function loadFills(kinds) {
+    await Promise.all(kinds.map(async k => { fills[k] = (await Promise.all(FILL[k].map(async t => { const b = await pcmClip(t); return b && {t, b} }))).filter(Boolean) }));
   }
   function filler(kind) {
     if (!on || talking()) return;
@@ -145,8 +145,11 @@
       pcmStream(t, f => { q.chunks.push(f); q.wake?.() }).then(() => { q.done = true; q.wake?.() });
       say1 = say1.then(async () => {
         for (;;) {
-          while (q.chunks.length) { const f = q.chunks.shift(); if (!on || hushed) continue; const b = ctx.createBuffer(1, f.length, 24000); b.getChannelData(0).set(f); play(b) }
-          if (q.done) return;
+          // pieces arrive a few ms long; join them into 0.1 s or longer, or the joins click
+          const n = q.chunks.reduce((a, f) => a + f.length, 0);
+          if (n && (n >= 2400 || q.done)) { const b = ctx.createBuffer(1, n, 24000), d = b.getChannelData(0); let o = 0;
+            for (const f of q.chunks.splice(0)) { d.set(f, o); o += f.length } if (on && !hushed) play(b) }
+          if (q.done && !q.chunks.length) return;
           await new Promise(r => q.wake = r); q.wake = null;
         }
       });
@@ -154,7 +157,8 @@
   }
   function play(buf) {
     const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
-    playhead = Math.max(playhead, ctx.currentTime + 0.03); src.start(playhead); playhead += buf.duration;
+    // starting from silence: a short head start, so audio that streams in at speaking speed never runs dry mid-word
+    playhead = playhead > ctx.currentTime ? playhead : ctx.currentTime + 0.15; src.start(playhead); playhead += buf.duration;
     playing.push(src); mood('talking');
     src.onended = () => { playing = playing.filter(x => x !== src); if (!playing.length && on) mood('listening') };
   }
@@ -188,7 +192,7 @@
     await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], {type: 'application/javascript'})));
     node = new AudioWorkletNode(ctx, 'down16k'); ctx.createMediaStreamSource(mic).connect(node);
     node.port.onmessage = e => on && frame(e.data);
-    listen(); loadFills().then(() => filler('hi'));  // a hello the instant it connects; Claude's first line follows
+    listen(); loadFills(['hi']).then(() => { filler('hi'); loadFills(['ack', 'bridge']) });  // a hello the instant it connects; Claude's first line follows
     await window.loadNotes?.();
     const r = await (await fetch(`/api/one?after=999999999&d=0`)).json().catch(() => ({}));
     cursor = (r.stream?.at(-1)?.id) || (typeof last !== 'undefined' ? last : 0);

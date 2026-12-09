@@ -804,6 +804,7 @@ class Brain:
         self.p, self.sid, self.lock, self.reset = None, None, threading.Lock(), False
         self.buf, self.spoke, self.quiet = "", False, False
         self.on, self.busy, self.desk, self.notes, self.ready, self.watching = False, False, [], [], {}, set()
+        self.api, self.last = False, ""
 
     # ---- the call's background: prepare the next items before they're needed, and bring finished work back in ----
     def chat(self, cid):
@@ -864,7 +865,10 @@ class Brain:
 
     def start(self):
         env = dict(os.environ, PATH=f"{HOME}/.local/bin:/opt/homebrew/bin:/usr/bin:/bin", UNWALL_RELAY="1")
-        if CFG.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        if self.api and CFG.get("VOICE_ANTHROPIC_API_KEY"):
+            env["ANTHROPIC_API_KEY"] = CFG["VOICE_ANTHROPIC_API_KEY"]  # the plan ran out: the call goes on, on TOPC's API credits
+            env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+        elif CFG.get("CLAUDE_CODE_OAUTH_TOKEN"):
             env["CLAUDE_CODE_OAUTH_TOKEN"] = CFG["CLAUDE_CODE_OAUTH_TOKEN"]
         env["UNWALL_KEY"] = CFG.get("UNWALL_KEY", "")  # so the voice can hand work to a chat through Unwall
         # no hooks on the voice: each one (brain search, task checks) adds seconds of silence before it speaks
@@ -890,12 +894,26 @@ class Brain:
         if self.notes and not fresh:
             notes, self.notes = self.notes, []
             text += "\n\n" + "\n".join(notes)
-        self.busy = True
+        self.busy, self.last = True, text
         with self.lock:
             if not self.p or self.p.poll() is not None:  # kept warm between calls: starting one takes about a minute
                 self.start()
             self.p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}) + "\n")
             self.p.stdin.flush()
+
+    def out_of_plan(self, text):
+        """The plan's weekly limit or sign-in ran out mid-call: switch to the API key (if set) and ask again, instead of reading the error out."""
+        if self.api or not CFG.get("VOICE_ANTHROPIC_API_KEY") or not re.search(r"hit your (weekly|usage) limit|Failed to authenticate|Invalid API key", text):
+            return False
+        self.api, self.buf = True, ""
+        def swap():
+            with self.lock:
+                p, self.p = self.p, None
+                p.terminate()
+                self.start()
+            self.say(self.last)
+        threading.Thread(target=swap, daemon=True).start()
+        return True
 
     def stream(self, e):
         """Speak each finished sentence the moment Haiku writes it, instead of waiting for the whole reply."""
@@ -904,6 +922,8 @@ class Brain:
             self.buf, self.spoke = "", False
         elif t == "content_block_delta" and (e.get("delta") or {}).get("type") == "text_delta":
             self.buf += e["delta"].get("text", "")
+            if self.out_of_plan(self.buf):
+                return
             while True:
                 head = self.buf.split("```")[0]  # never speak inside a ui block
                 m = re.search(r"^(.*?[.!?])(\s+)", head, re.S)
@@ -937,6 +957,8 @@ class Brain:
                     try:
                         # the words were already spoken sentence by sentence; what's left to send is what goes on screen
                         if b.get("type") == "text" and b.get("text", "").strip():
+                            if self.out_of_plan(b["text"]):
+                                continue
                             self.queue_seen(b["text"])
                             rest = show_files(b["text"].strip()) if not self.spoke else "\n".join(re.findall(r"```ui[\s\S]*?```", show_files(b["text"])))
                             if rest.strip():
