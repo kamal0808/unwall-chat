@@ -1,0 +1,11 @@
+const assert = require('assert');
+const { createCoalescer } = require('./coalesce');
+const applied = []; let tick;
+const c = createCoalescer((i, r) => applied.push([i, r.x]), (f) => { tick = f; });
+c.push('a', { x: 1 }); c.push('a', { x: 2 }); c.push('b', { x: 3 }); c.push('a', { x: 4 });
+assert.equal(applied.length, 0);
+tick();
+assert.deepEqual(applied, [['a', 4], ['b', 3]]);
+c.push('a', { x: 5 }); c.drop('a'); tick();
+assert.equal(applied.length, 2);
+console.log('coalesce ok');

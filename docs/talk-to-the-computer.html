@@ -1,0 +1,168 @@
+<title>Talk to the Computer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one column that reads like a story, with wide pictures breaking out of it */
+:root {
+  --bg: #f7f5f0; --ink: #1c1b19; --muted: #66625a; --line: #e0dbd0; --card: #ffffff;
+  --accent: #d2603c; --calm: #2f7a6b; --soft: #f1e6dc;
+  --display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --body: "Figtree", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #161513; --ink: #eeebe4; --muted: #a29d92; --line: #2f2d29; --card: #1f1e1b; --accent: #ef7d58; --calm: #5fb7a5; --soft: #2a221d; color-scheme: dark } }
+:root[data-theme="dark"] { --bg: #161513; --ink: #eeebe4; --muted: #a29d92; --line: #2f2d29; --card: #1f1e1b; --accent: #ef7d58; --calm: #5fb7a5; --soft: #2a221d; color-scheme: dark }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 17px/1.6 var(--body); }
+.wrap { max-width: 760px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 48px 80px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; line-height: 1.12; margin: 0; }
+h1 { font-size: clamp(36px, 7vw, 60px); font-weight: 700; letter-spacing: -.02em; }
+h2 { font-size: clamp(26px, 4.4vw, 34px); font-weight: 700; margin-top: 72px; }
+h3 { font-size: 19px; font-weight: 700; }
+p { margin: 12px 0 0; }
+.lede { font-size: 20px; color: var(--muted); max-width: 60ch; }
+.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.quote { margin: 20px 0 0; padding: 14px 18px; background: var(--soft); border-radius: 14px; font-size: 16px; }
+.quote b { font-weight: 600; }
+.quote small { display: block; color: var(--muted); font: 12px var(--mono); margin-top: 6px; }
+figure { margin: 28px 0 0; }
+.pic { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
+figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
+.gap { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; }
+.gap > div { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: var(--card); min-width: 0; }
+.gap .k { font: 500 12px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.gap .big { font: 700 30px/1.1 var(--display); margin-top: 6px; }
+.day { display: grid; gap: 14px; margin-top: 24px; }
+.scene { display: grid; grid-template-columns: 84px 1fr; gap: 16px; align-items: start; border-left: 2px solid var(--line); padding: 4px 0 4px 16px; }
+.scene .t { font: 500 13px var(--mono); color: var(--accent); padding-top: 3px; }
+.scene p { margin: 4px 0 0; color: var(--muted); font-size: 16px; }
+.scene .say { color: var(--ink); font-style: italic; }
+.rules { display: grid; gap: 10px; margin-top: 20px; padding: 0; list-style: none; }
+.rules li { display: grid; grid-template-columns: 26px 1fr; gap: 10px; }
+.rules li::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--calm); margin-top: 9px; }
+.phase { border: 1px solid var(--line); border-radius: 18px; padding: 20px; margin-top: 20px; background: var(--card); }
+.phase.now { border: 2px solid var(--accent); }
+.phase .head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.chip { font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .08em; padding: 6px 8px; border-radius: 999px; background: var(--soft); color: var(--accent); }
+.chip.live { background: color-mix(in srgb, var(--calm) 15%, transparent); color: var(--calm); }
+.parts { display: grid; gap: 12px; margin-top: 14px; }
+.part { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.part b { font-weight: 600; }
+.part span { grid-column: 1 / -1; color: var(--muted); font-size: 15px; }
+.part .chip { align-self: start; }
+.ask { margin-top: 56px; padding: 22px; border-radius: 18px; background: var(--ink); color: var(--bg); }
+.ask h3 { color: var(--bg); font-size: 22px; }
+.ask p { color: color-mix(in srgb, var(--bg) 75%, transparent); }
+@media (max-width: 560px) { .gap { grid-template-columns: 1fr; } .scene { grid-template-columns: 1fr; gap: 2px; } }
+@media (prefers-reduced-motion: no-preference) { .ring { animation: ring 2.4s ease-out infinite; transform-origin: center; transform-box: fill-box; } @keyframes ring { from { opacity: .7; transform: scale(1) } to { opacity: 0; transform: scale(1.8) } } }
+svg text { font-family: var(--body); }
+</style>
+
+<div class="wrap">
+  <div class="eyebrow">Unwall · the plan</div>
+  <h1>You talk. The computer does the rest.</h1>
+  <p class="lede">You open your eyes, put an earphone in, and Unwall is already waiting with what happened overnight. You talk it through for as long as you like. It asks until it knows exactly how you want each thing, then hands the work to as many agents as it takes. The screen only shows you what eyes are better at.</p>
+
+  <figure>
+    <svg class="pic" viewBox="0 0 720 300" role="img" aria-label="Kamal speaks to the mascot, the mascot asks back, and work fans out to many agents while the screen shows visuals">
+      <rect width="720" height="300" fill="var(--card)"/>
+      <!-- you -->
+      <circle cx="96" cy="128" r="30" fill="var(--soft)" stroke="var(--ink)" stroke-width="2"/>
+      <path d="M50 222q46-60 92 0" fill="var(--soft)" stroke="var(--ink)" stroke-width="2"/>
+      <path d="M120 118q10-6 12 6" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linecap="round"/>
+      <text x="96" y="252" text-anchor="middle" font-size="14" fill="var(--ink)" font-weight="600">You</text>
+      <text x="96" y="270" text-anchor="middle" font-size="12" fill="var(--muted)">walking, earphone in</text>
+      <!-- speech both ways -->
+      <path d="M150 112 C 210 92, 250 92, 300 112" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-dasharray="6 6"/>
+      <path d="M300 146 C 250 166, 210 166, 150 146" fill="none" stroke="var(--calm)" stroke-width="2.5" stroke-dasharray="6 6"/>
+      <text x="225" y="82" text-anchor="middle" font-size="12" fill="var(--accent)">you speak</text>
+      <text x="225" y="186" text-anchor="middle" font-size="12" fill="var(--calm)">it asks, listens, sums up</text>
+      <!-- mascot -->
+      <circle class="ring" cx="350" cy="130" r="46" fill="none" stroke="var(--accent)" stroke-width="2"/>
+      <circle cx="350" cy="130" r="46" fill="var(--accent)"/>
+      <circle cx="334" cy="122" r="9" fill="#fff"/><circle cx="366" cy="122" r="9" fill="#fff"/>
+      <circle cx="336" cy="123" r="4" fill="#2a1a14"/><circle cx="368" cy="123" r="4" fill="#2a1a14"/>
+      <path d="M338 146q12 9 24 0" fill="none" stroke="#2a1a14" stroke-width="3" stroke-linecap="round"/>
+      <text x="350" y="204" text-anchor="middle" font-size="14" fill="var(--ink)" font-weight="600">Unwall</text>
+      <text x="350" y="222" text-anchor="middle" font-size="12" fill="var(--muted)">knows every chat, your brain, your rules</text>
+      <!-- agents fan out -->
+      <g stroke="var(--line)" stroke-width="1.5">
+        <path d="M398 120 L560 52"/><path d="M398 126 L560 96"/><path d="M398 132 L560 140"/><path d="M398 138 L560 184"/><path d="M398 144 L560 228"/>
+      </g>
+      <g font-size="12" fill="var(--ink)">
+        <rect x="560" y="38" width="130" height="28" rx="8" fill="var(--soft)"/><text x="572" y="57">Billmobi printer</text>
+        <rect x="560" y="82" width="130" height="28" rx="8" fill="var(--soft)"/><text x="572" y="101">GoStock Watchtower</text>
+        <rect x="560" y="126" width="130" height="28" rx="8" fill="var(--soft)"/><text x="572" y="145">Apricot invoices</text>
+        <rect x="560" y="170" width="130" height="28" rx="8" fill="var(--soft)"/><text x="572" y="189">TOPC House office</text>
+        <rect x="560" y="214" width="130" height="28" rx="8" fill="var(--soft)"/><text x="572" y="233">+ new idea, new chat</text>
+      </g>
+      <text x="625" y="272" text-anchor="middle" font-size="12" fill="var(--muted)">agents work on the mini</text>
+    </svg>
+    <figcaption>The loop: speak out, read in. Talking beats typing (about 150 words a minute against 40), and reading beats listening. So you talk, and the screen shows.</figcaption>
+  </figure>
+
+  <h2>Why this, in your words</h2>
+  <div class="quote"><b>"I am tired of sitting with the laptop while working. This should not be the way humans work anymore."</b><small>22 Nov 2026</small></div>
+  <div class="quote"><b>"I get ideas at the speed of light… the supply of ideas is infinite, and the supply of work is still linear and not exponential."</b><small>1 Dec 2026</small></div>
+  <div class="quote"><b>"Its job is to get that information out of me about everything… I can talk for hours with it, but it has to talk like a human being."</b><small>today</small></div>
+
+  <div class="gap">
+    <div><div class="k">Today</div><div class="big">16 hours</div><p>at the laptop, one chat at a time, 60+ chats with yellow dots, walls of text to read.</p></div>
+    <div><div class="k">The picture</div><div class="big">1 voice</div><p>one face that knows all of it, talks you through it, and runs the work in parallel.</p></div>
+  </div>
+
+  <h2>A day with it</h2>
+  <div class="day">
+    <div class="scene"><div class="t">08:30</div><div><h3>It rings you</h3><p>Your phone buzzes: "Morning. Three things moved overnight, two need you." You tap once and it's a call.</p></div></div>
+    <div class="scene"><div class="t">08:31</div><div><h3>It talks you through, project by project</h3><p class="say">"The Billmobi printer is with your dad. The chat wants a test sticker first. Do you want it to wait for his print, or close it now?"</p><p>You answer, it asks the follow-up you would have forgotten, then reads the brief back. You say yes, it goes. One message per chat, with everything in it.</p></div></div>
+    <div class="scene"><div class="t">09:10</div><div><h3>A new idea, mid-walk</h3><p class="say">"Oh, and calls should work like calendar slots."</p><p>It starts a new chat for it, files it on Ideato, and keeps going with you. You never switch windows.</p></div></div>
+    <div class="scene"><div class="t">11:00</div><div><h3>Back at the desk, the screen shows</h3><p>When it says "here's the office comparison", the canvas zooms to that chat and shows the table. Pictures, tables, diffs: things eyes judge faster.</p></div></div>
+    <div class="scene"><div class="t">All day</div><div><h3>Work runs without you watching</h3><p>Agents work on the mini. When one finishes or gets stuck, the mascot rings again, only when it's worth your time.</p></div></div>
+  </div>
+
+  <h2>The rules it follows</h2>
+  <ul class="rules">
+    <li><span><b>Speak out, read in.</b> Voice for what you want; the screen for what to look at.</span></li>
+    <li><span><b>Know before asking.</b> It reads every chat, your brain and your rules first, and never asks what it could look up.</span></li>
+    <li><span><b>Draw out the detail.</b> One question at a time until a chat has all it needs. You're a perfectionist; it acts like one too.</span></li>
+    <li><span><b>One full brief per chat.</b> No "yes" or "both" bounced back and forth, no wasted tokens.</span></li>
+    <li><span><b>Your yes before anything leaves.</b> Messages, posts and payments wait on a confirm card that shows exactly what goes.</span></li>
+    <li><span><b>Only what beats the mouse.</b> Your rule: a new way in is worth it only if it's faster.</span></li>
+  </ul>
+
+  <h2>Where it stands</h2>
+  <p>Already live on <a href="https://unwall.kamalkhatwani69.workers.dev/canvas.html">the canvas</a>, built in pieces over the last two days:</p>
+  <div class="parts">
+    <div class="part"><b>Mascot with every chat around it</b><span class="chip live">Live</span><span>All Claude app chats and Unwall threads, by project, with the one that needs you first.</span></div>
+    <div class="part"><b>Voice call that reads your chats</b><span class="chip live">Live</span><span>Tap the mascot: it speaks first, asks, and sends one brief per chat.</span></div>
+    <div class="part"><b>Answers as tables, buttons, pictures</b><span class="chip live">Live</span><span>Threads reply in short lines plus components; a confirm card before sends.</span></div>
+  </div>
+  <p>What's missing is what makes it feel like one computer: it doesn't ring you, it forgets between calls, the screen doesn't follow the talk, and it only works where the Air is open.</p>
+
+  <h2>The build: one big step, then 10% a day</h2>
+  <div class="phase now">
+    <div class="head"><h3>Phase 1 · Unwall you can live in</h3><span class="chip">Build now, in one go</span></div>
+    <div class="parts">
+      <div class="part"><b>A memory that's always ready</b><span class="chip">Will</span><span>The relay keeps a short "where it stands, what's open" note for every chat, refreshed when the chat changes. Calls start instantly and know everything, not just the top 12.</span></div>
+      <div class="part"><b>An agenda, not a list</b><span class="chip">Will</span><span>Open decisions ranked by project, the way Claude Jumper ranks them. The call works through it and remembers where you stopped, so the next call picks up there.</span></div>
+      <div class="part"><b>The screen follows the talk</b><span class="chip">Will</span><span>While it talks about a chat, the canvas zooms to it and shows its table, picture or draft brief, filling in live as you speak.</span></div>
+      <div class="part"><b>It rings you</b><span class="chip">Will</span><span>A ring and a phone notification when something finishes or needs you, batched so it isn't noise. You tap once to talk.</span></div>
+      <div class="part"><b>Phone first</b><span class="chip">Will</span><span>An installable app on your Pixel and Pad, earphones in, screen off if you want. Runs on the mini, so the Air can sleep.</span></div>
+      <div class="part"><b>Every call leaves a record</b><span class="chip">Will</span><span>Decisions go to the right chat and to the brain, with a short call note you can read later.</span></div>
+    </div>
+  </div>
+  <div class="phase">
+    <div class="head"><h3>Phase 2 · Hands-free</h3><span class="chip">Later</span></div>
+    <p>A wake word, so you don't have to tap. A calendar-aware rhythm: a morning call, quiet in meetings. Hindi and English mixed freely.</p>
+  </div>
+  <div class="phase">
+    <div class="head"><h3>Phase 3 · The lab</h3><span class="chip">Later</span></div>
+    <p>The Jarvis room at TOPC House: big screens for what eyes judge, cameras and gestures, the same voice everywhere. A shared lab, so it can be built as a co-op.</p>
+  </div>
+
+  <div class="ask">
+    <h3>What I'll do on your yes</h3>
+    <p>Build all six parts of Phase 1 at once: six agents in parallel, each in its own branch. I'll put them together and test it end to end on your phone and the Air. Then I'll come back with one link to try, instead of six small asks.</p>
+  </div>
+</div>

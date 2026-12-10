@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#c96442">
+<link rel="icon" href="/icon.svg">
+<title>Unwall Canvas</title>
+<style>
+:root {
+  --bg: #f6f4ee; --ink: #1f1e1b; --muted: #6f6b62; --line: #d9d4c6; --bubble: #e9e5d9;
+  --accent: #c96442; --card: #fffdf8; --ok: #3f7d4e; --warn: #b7791f; --bad: #c0392b; --l: 46%;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1f1e1c; --ink: #ece9e1; --muted: #a39e93; --line: #3d3b35; --bubble: #2b2a26; --card: #262522; --ok: #6fbf80; --warn: #e0b04a; --bad: #e06b5b; --l: 62%; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.5 Geist, system-ui, sans-serif; }
+button { font: inherit; color: inherit; }
+.top { position: fixed; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; z-index: 5; pointer-events: none; }
+.top > * { pointer-events: auto; }
+.top h1 { font: 500 18px/1.2 Georgia, serif; margin: 0; }
+.top a { color: var(--muted); font-size: 13px; }
+.top .stats { margin-left: auto; color: var(--muted); font-size: 13px; }
+.top .off { color: var(--warn); }
+.icon { min-width: 40px; min-height: 40px; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 10px; display: grid; place-items: center; }
+.icon:hover { color: var(--ink); background: var(--bubble); }
+
+#world { position: fixed; inset: 0; cursor: grab; touch-action: none; transition: filter .35s, opacity .35s; }
+#world.drag { cursor: grabbing; }
+#world.blur { filter: blur(7px) saturate(.7); opacity: .45; pointer-events: none; }
+#stage { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform-origin: 0 0; transition: transform .45s ease; }
+#world.live #stage { transition: none; }
+#wires { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+#wires .w { fill: none; stroke-width: 1.5; opacity: .5; }
+#wires .route { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 3000; stroke-dashoffset: 3000; animation: draw .9s ease-out forwards, fade 9s ease-in forwards; }
+#wires .route-tip { fill: var(--accent); animation: fade 9s ease-in forwards; }
+@keyframes draw { to { stroke-dashoffset: 0 } }
+@keyframes fade { 0%, 60% { opacity: 1 } 100% { opacity: 0 } }
+
+.hub, .card { position: absolute; transform: translate(-50%, -50%); transition: left .5s ease, top .5s ease, box-shadow .3s; }
+.hub { padding: 4px 12px; border-radius: 999px; background: color-mix(in srgb, var(--c) 24%, var(--bg)); color: var(--ink); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.card { width: 190px; padding: 8px 10px 9px 11px; border-radius: 12px; background: color-mix(in srgb, var(--c) 9%, var(--card)); border: 1px solid var(--line); border-left: 5px solid var(--c); cursor: pointer; text-align: left; box-shadow: 0 2px 10px #0000000f; }
+.card.sub { width: 168px; }
+.card:hover { border-color: var(--muted); border-left-color: var(--c); }
+.card b { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1.3; }
+.card b span:nth-child(2):not(.app), .card b .app + span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .app { flex: none; font: 600 10px ui-monospace, monospace; color: var(--muted); }
+.card p { margin: 3px 0 0; color: var(--muted); font-size: 12px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.st-done .dot, .st-new .dot { background: var(--ok); }
+.st-failed .dot { background: var(--bad); }
+.st-needs .dot, .st-asked .dot { background: var(--warn); }
+.st-working .dot, .st-queued .dot { background: var(--accent); animation: pulse 1.2s ease-in-out infinite; }
+.card.read { opacity: .75; }
+.card.read .dot { background: var(--muted); }
+.card.next { border: 2px solid var(--accent); border-left: 6px solid var(--c); box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 40%, transparent), 0 10px 30px #00000033; transform: translate(-50%, -50%) scale(1.15); z-index: 4; animation: nudge0 1.8s ease-in-out infinite; }
+.card.next .tag { background: var(--accent) !important; }
+#nextg path { fill: none; stroke: var(--accent); stroke-width: 3; stroke-dasharray: 10 8; animation: march 1s linear infinite; opacity: .8; }
+@keyframes march { to { stroke-dashoffset: -18 } }
+.nextbtn { margin: 0 auto; border: 2px solid var(--accent); background: var(--card); border-radius: 999px; padding: 6px 16px; cursor: pointer; font-size: 14px; max-width: min(520px, 60vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 4px 16px #0000001f; }
+.nextbtn b { color: var(--accent); }
+.nextbtn[hidden] { display: none; }
+.top .stats { margin-left: 0; }
+.card .tag { flex: none; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 0 5px; border-radius: 6px; color: #fff; }
+.pri-0 .tag { background: var(--warn); } .pri-1 .tag { background: var(--accent); } .pri-2 .tag { background: var(--ok); }
+@keyframes nudge0 { 50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 14%, transparent), 0 8px 24px #0000002a } }
+.legend { position: fixed; left: 12px; bottom: 14px; z-index: 5; display: flex; gap: 12px; font-size: 12px; color: var(--muted); }
+.legend span::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; background: var(--k); }
+#ask { position: fixed; z-index: 6; transform: translateX(-50%); width: min(560px, calc(100vw - 24px)); background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 34px #0000002e; padding: 10px; }
+#ask[hidden] { display: none; }
+#ask .hint, .reply-hint { color: var(--muted); font-size: 12px; margin: 6px 4px 0; }
+.mic { min-width: 42px; min-height: 42px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); cursor: pointer; display: grid; place-items: center; color: var(--muted); }
+.mic.on { background: var(--accent); border-color: var(--accent); color: #fff; animation: pulse 1.2s ease-in-out infinite; }
+.card.hit { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent); }
+@keyframes pulse { 50% { opacity: .3 } }
+
+/* the mascot sits where the middle of the canvas is, kept on screen */
+#me { border-radius: 50%; position: fixed; left: 50%; top: 50%; z-index: 4; width: 116px; height: 116px; margin: -58px 0 0 -58px; border: 0; padding: 0; background: none; cursor: pointer; transition: transform .2s; --lvl: 0; }
+#world.live ~ #me { transition: none; }
+#me:focus-visible { outline: 3px solid var(--accent); outline-offset: 6px; border-radius: 50%; }
+body.focused #me { left: 50% !important; top: calc(100% - 78px) !important; width: 92px; height: 92px; margin: -46px 0 0 -46px; }
+#me svg { width: 100%; height: 100%; overflow: visible; animation: bob 3.2s ease-in-out infinite; }
+#me .body { fill: var(--accent); }
+#me .ring { fill: none; stroke: var(--accent); stroke-width: 2; opacity: 0; transform-origin: 60px 60px; }
+#me .pupil { transition: transform .3s; }
+#me .lid { fill: var(--accent); transform: scaleY(0); transform-origin: 0 0; transform-box: fill-box; animation: blink 5s infinite; }
+#me .mouth { fill: none; stroke: #2a1a14; stroke-width: 3; stroke-linecap: round; }
+#me .o { fill: #2a1a14; opacity: 0; transform-origin: 60px 80px; transform-box: view-box; }
+#me.listening svg { animation: none; transform: scale(calc(1.06 + var(--lvl) * .14)); }
+#me.listening .ring { opacity: .6; animation: ripple 1.4s ease-out infinite; }
+#me.listening .ring.r2 { animation-delay: .7s; }
+#me.listening .mouth { opacity: 0; }
+#me.talking .mouth { transform-box: fill-box; transform-origin: center; animation: talk .28s ease-in-out infinite alternate; }
+@keyframes talk { to { transform: scaleY(2.4); } }
+#me.listening .o { opacity: 1; transform: scale(calc(.6 + var(--lvl) * 1.2)); }
+#me.thinking .pupil { animation: look 1.6s ease-in-out infinite; }
+@keyframes bob { 50% { transform: translateY(-4px) } }
+@keyframes blink { 0%, 95%, 100% { transform: scaleY(0) } 97% { transform: scaleY(1) } }
+@keyframes ripple { from { transform: scale(1); opacity: .6 } to { transform: scale(1.7); opacity: 0 } }
+@keyframes look { 0%, 100% { transform: translateX(-3px) } 50% { transform: translateX(3px) } }
+#says { position: fixed; left: 50%; top: calc(50% + 70px); z-index: 4; transform: translateX(-50%); max-width: min(520px, 90vw); padding: 8px 14px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 4px 18px #0000001a; text-align: center; transition: opacity .25s; }
+#says:empty { opacity: 0; pointer-events: none; }
+#says .hint { color: var(--muted); font-size: 12px; }
+body.focused #says { left: 50% !important; top: auto !important; bottom: 132px; }
+
+/* the card that jumps out */
+#focus { position: fixed; left: 50%; top: 4vh; z-index: 6; width: min(720px, calc(100vw - 24px)); max-height: calc(100vh - 4vh - 150px); transform: translateX(-50%); display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-top: 6px solid var(--c, var(--accent)); border-radius: 18px; box-shadow: 0 24px 70px #0000003a; }
+#focus[hidden] { display: none; }
+#focus header { display: flex; align-items: center; gap: 8px; padding: 12px 14px 10px 18px; border-bottom: 1px solid var(--line); }
+#focus header h2 { margin: 0; font: 500 19px/1.25 Georgia, serif; flex: 1; }
+#focus header small { color: var(--muted); }
+#focus .body { padding: 6px 18px 12px; overflow-y: auto; }
+#focus .body pre { white-space: pre-wrap; background: var(--bubble); padding: 8px; border-radius: 8px; }
+#focus .body table { border-collapse: collapse; } #focus .body td, #focus .body th { border: 1px solid var(--line); padding: 3px 6px; }
+#focus .ask { margin: 12px 0; padding: 10px 14px; border-left: 4px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--card)); border-radius: 8px; font-size: 15px; }
+#focus .you { color: var(--muted); font-style: italic; }
+#focus footer { padding: 10px 14px 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.reply { display: flex; gap: 8px; align-items: flex-end; }
+.reply textarea { flex: 1; min-height: 42px; max-height: 160px; resize: none; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); font: inherit; font-size: 15px; }
+.reply textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.acts .hint { margin-right: auto; color: var(--muted); font-size: 12px; }
+.btn { min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.x { min-width: 40px; min-height: 40px; border: 0; background: none; cursor: pointer; color: var(--muted); font-size: 20px; border-radius: 10px; }
+#settings { position: fixed; inset: 0; z-index: 9; background: var(--bg); display: none; }
+#settings.open { display: block; }
+#settings iframe { width: 100%; height: 100%; border: 0; }
+.zoom { position: fixed; right: 12px; bottom: 12px; z-index: 5; display: flex; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 2px; }
+.mockbar { position: fixed; bottom: 36px; left: 12px; z-index: 7; font-size: 12px; color: var(--muted); }
+@media (max-width: 600px) { #me { width: 84px; height: 84px; margin: -42px 0 0 -42px; } #says { font-size: 13px; } .top h1 { font-size: 16px; } .top .stats { font-size: 12px; } }
+.headline { font: 500 19px/1.4 Georgia, serif; margin: 4px 0 10px; white-space: pre-line; }
+details.full { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+details.full summary { cursor: pointer; color: var(--muted); font-size: 13px; min-height: 32px; display: flex; align-items: center; }
+.turn.you { align-self: flex-end; margin: 14px 0 8px auto; max-width: 85%; width: fit-content; background: var(--bubble); border-radius: 14px 14px 4px 14px; padding: 8px 12px; white-space: pre-wrap; font-size: 14px; }
+.turn.claude { margin-bottom: 6px; }
+.brief { display: flex; gap: 8px; margin-top: 8px; }
+#me.waiting, #me.ringing { animation: callme 1.8s ease-in-out infinite; }
+@keyframes callme { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } 50% { box-shadow: 0 0 0 18px transparent; } }
+body.oncall #me { box-shadow: 0 0 0 4px var(--ok); animation: none; }
+#hangup { display: none; position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 8; background: var(--bad); border-color: var(--bad); color: #fff; }
+body.oncall #hangup { display: inline-flex; }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Unwall</h1>
+  <a href="/">chat view</a>
+  <button class="nextbtn" id="nextBtn" hidden></button>
+  <span class="stats" id="stats"></span>
+  <button class="icon" id="typeBtn" aria-label="Type instead" title="Type instead"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button><button class="icon" id="voice" title="Mascot reads answers out loud"></button><button class="icon" id="gear" aria-label="Settings" title="Settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+</div>
+
+<div id="world"><div id="stage"><svg id="wires"><g id="base"></g><g id="nextg"></g><g id="routes"></g></svg></div></div>
+
+<button id="me" aria-label="Call Unwall: tap to talk, tap again to hang up">
+  <svg viewBox="0 0 120 120" aria-hidden="true">
+    <circle class="ring" cx="60" cy="60" r="52"/><circle class="ring r2" cx="60" cy="60" r="52"/>
+    <path class="body" d="M60 8c30 0 52 20 52 50 0 32-20 54-52 54S8 90 8 58C8 28 30 8 60 8z"/>
+    <g><circle cx="42" cy="54" r="12" fill="#fff"/><circle class="pupil" cx="44" cy="56" r="5.5" fill="#2a1a14"/><rect class="lid" x="29" y="41" width="26" height="26"/></g>
+    <g><circle cx="78" cy="54" r="12" fill="#fff"/><circle class="pupil" cx="80" cy="56" r="5.5" fill="#2a1a14"/><rect class="lid" x="65" y="41" width="26" height="26"/></g>
+    <path class="mouth" d="M50 80q10 8 20 0"/>
+    <ellipse class="o" cx="60" cy="82" rx="7" ry="6"/>
+  </svg>
+</button>
+<div id="says" role="status" aria-live="polite"></div>
+<button id="hangup" class="btn">End call</button>
+<form id="ask" hidden aria-label="Talk to Unwall">
+  <div class="reply"><textarea id="aText" rows="1" placeholder="Say it or type it" aria-label="Your message"></textarea><button type="button" class="mic" data-for="aText" aria-label="Record with this page" title="Record with this page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="btn primary">Send</button></div>
+  <div class="brief"><button type="button" class="btn" id="briefMe">Brief me on everything</button></div>
+  <p class="hint">Tap right ⌘ to dictate with Phusphus · Enter sends · Esc closes</p>
+</form>
+<div class="legend" aria-label="What the tags mean"><span style="--k:var(--accent)">next for you</span><span style="--k:var(--warn)">asks you</span><span style="--k:var(--accent)">new reply</span><span style="--k:var(--ok)">unread</span></div>
+<div class="zoom"><button class="icon" id="zOut" aria-label="Zoom out">−</button><button class="icon" id="zFit" aria-label="Fit everything" title="Fit everything">⤢</button><button class="icon" id="zIn" aria-label="Zoom in">+</button></div>
+
+<section id="focus" hidden aria-live="polite">
+  <header><span class="dot" id="fDot"></span><h2 id="fTitle"></h2><small id="fMeta"></small><button class="x" id="fClose" aria-label="Close">×</button></header>
+  <div class="body" id="fBody"></div>
+  <footer>
+    <form class="reply" id="fReply"><textarea id="fText" rows="1" placeholder="Reply here (tap right ⌘ for Phusphus)" aria-label="Your reply"></textarea><button type="button" class="mic" data-for="fText" aria-label="Record with this page" title="Record with this page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="btn primary">Send</button></form>
+    <div class="acts" id="fActs"></div>
+  </footer>
+</section>
+<section id="settings" aria-label="Settings"></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+<script src="/ui.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const MOCK = /mock/.test(location.hash);
+const KEY = (() => {
+  const m = location.hash.match(/key=([\w-]+)/);
+  try { if (m) { localStorage.setItem('unwall-key', m[1]); history.replaceState(null, '', location.pathname) } return localStorage.getItem('unwall-key') || '' } catch { return m?.[1] || '' }
+})();
+const rawFetch = window.fetch.bind(window);
+window.fetch = MOCK ? mockFetch : (u, o = {}) => rawFetch(u, {...o, headers: {...(o.headers || {}), authorization: `Bearer ${KEY}`}}).then(r => {
+  if (r.status === 401 && !$('keyForm')) {
+    document.body.innerHTML = '<form id="keyForm" style="max-width:420px;margin:80px auto;padding:0 16px;font:16px system-ui;display:flex;flex-direction:column;gap:12px"><b>Unwall is locked</b><label for="keyIn">Paste your Unwall key (it is in Keychain as "Unwall key")</label><input id="keyIn" type="password" autocomplete="off" style="font:inherit;padding:10px;border-radius:10px;border:1px solid #888"><button style="min-height:44px">Unlock</button></form>';
+    $('keyForm').onsubmit = e => { e.preventDefault(); try { localStorage.setItem('unwall-key', $('keyIn').value.trim()) } catch {} location.reload() };
+  }
+  return r;
+});
+const post = (u, b) => fetch(u, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)});
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const md = t => uiRender(String(t || '').replace(/^(NEXT|ASK|CHOICES|CROSS):[\s\S]*$/m, '').replace(/^RECEIPT:\s*/gm, ''), p => DOMPurify.sanitize(marked.parse(p)));
+const short = f => String(f || 'topc').replace(/\/+$/, '').split('/').pop();
+// one colour per project, the same every visit
+const hue = p => [...String(p)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 17);
+const colour = p => `hsl(${hue(p)} 58% var(--l))`;
+
+let threads = {}, all = [], last = 0, booted = false, airOnline = true;
+let desk = [], deskAt = 0, dseen = {}, jorder = {order: [], aliases: {}};
+const notNow = new Set();  // passed over this visit
+const seen = new Set();
+let focus = null;
+let pending = null;            // the message on its way: {text, id}
+let routes = [];               // {key, at}: arrows showing where messages went
+const pos = {};                // node key / hub key -> {x, y}
+
+// ---------- what needs Kamal ----------
+function cards() {  // same rules as the chat view's "For you"
+  const latest = {};
+  for (const x of all) if (['receipt', 'ask', 'cross'].includes(x.kind)) latest[x.thread] = x.id;
+  return all.filter(x => !seen.has(x.id) && (
+    (x.kind === 'claude' && x.re) ||
+    (x.kind === 'receipt' && latest[x.thread] === x.id && threads[x.thread] && !threads[x.thread].closed) ||
+    (['ask', 'cross'].includes(x.kind) && latest[x.thread] === x.id && threads[x.thread]?.state === 'needs' && !threads[x.thread].closed)));
+}
+const deskItems = () => desk.filter(c => ['new', 'asked'].includes(c.state) && !(dseen[c.id] >= c.active))
+  .map(c => ({kind: 'desk', desk: c.id, at: c.active, asked: c.state === 'asked', key: 'd:' + c.id}));
+const keyOf = x => x.key || (x.thread ? 't:' + x.thread : null);
+// highlight levels: asks you (blocked on you), then fresh replies (2h), then the rest unread
+const rank = x => ['ask', 'cross'].includes(x.kind) || x.asked ? 0 : Date.now() - x.at < 72e5 ? 1 : 2;
+// Claude Jumper's project order (billmobi, gostock, …) decides first; an answer to what he just asked comes before all
+const projOf = x => x.kind === 'claude' ? null : x.kind === 'desk' ? (deskById(x.desk)?.project || short(deskById(x.desk)?.folder)) : short(threads[x.thread]?.folder);
+function prio(x) {
+  const p = projOf(x), o = jorder.order || [];
+  if (p === null) return Date.now() - x.at < 9e5 ? -1 : o.length + 1;  // a fresh answer to what he just asked goes first; old ones last
+  const t = String(p).toLowerCase(), i = o.findIndex(k => t.includes(k) || (jorder.aliases?.[k] || []).some(w => t.includes(w)));
+  return i < 0 ? o.length : i;
+}
+function queue() {
+  return [...cards(), ...deskItems()].sort((a, b) => prio(a) - prio(b) || rank(a) - rank(b) || b.at - a.at);
+}
+// the one chat that picks him: first in the queue that he hasn't passed over this visit
+const nextUp = () => queue().find(x => !notNow.has(keyOf(x) + x.at)) || null;
+function markSeen(it) {
+  if (!it) return;
+  if (it.kind === 'desk') { dseen[it.desk] = it.at; return post('/api/one/seen', {desktop: {[it.desk]: it.at}}) }
+  if (it.id && !seen.has(it.id)) { seen.add(it.id); post('/api/one/seen', {ids: [it.id]}) }
+}
+
+// ---------- nodes: Unwall threads and desktop chats, one tree per project ----------
+function nodes() {
+  const lastAt = {};
+  for (const x of all) if (x.thread) lastAt[x.thread] = Math.max(lastAt[x.thread] || 0, x.at);
+  const routed = new Set(routes.map(r => r.key));
+  const t = Object.values(threads).filter(t => !t.closed || routed.has('t:' + t.id)).map(t => ({
+    key: 't:' + t.id, thread: t.id, title: t.name, project: short(t.folder), at: lastAt[t.id] || 0,
+    state: t.state || 'queued', line: t.state === 'needs' && t.ask ? t.ask : ['working', 'queued'].includes(t.state) ? 'Working… ' + (t.last || '') : t.receipt || t.last || ''}));
+  const ids = new Set(desk.map(c => c.id));
+  const d = desk.map(c => ({key: 'd:' + c.id, desk: c.id, title: c.title, project: c.project || short(c.folder), at: c.active, state: c.state,
+    line: c.needs || c.summary || '', parent: ids.has(c.parent) ? 'd:' + c.parent : null}));
+  return [...t, ...d];
+}
+function layout() {
+  const ns = nodes(), byKey = Object.fromEntries(ns.map(n => [n.key, n])), kids = {};
+  for (const n of ns) if (n.parent && byKey[n.parent]) (kids[n.parent] ||= []).push(n); else n.parent = null;
+  const groups = {};
+  for (const n of ns) if (!n.parent) (groups[n.project] ||= []).push(n);
+  for (const g of Object.values(groups)) g.sort((a, b) => b.at - a.at);
+  const keys = Object.keys(groups).sort((a, b) => groups[b].length - groups[a].length || a.localeCompare(b));
+  const tops = Object.values(groups).reduce((s, g) => s + g.length, 0) || 1;
+  const rings = tops > 36 ? 3 : tops > 14 ? 2 : 1, tall = innerHeight > innerWidth * 1.1, ax = tall ? .62 : 1, ay = tall ? 1.35 : .82;
+  const R2 = Math.max(430, tops * 215 / (2 * Math.PI * rings)), R1 = R2 * .5;
+  const total = keys.reduce((s, k) => s + groups[k].length + .6, 0);
+  const placed = [];
+  let a0 = -Math.PI / 2;
+  const put = (n, a, r, depth) => {
+    pos[n.key] = {x: Math.cos(a) * r * ax, y: Math.sin(a) * r * ay}; pos[n.key] = window.roomFor?.(pos[n.key].x, pos[n.key].y) || pos[n.key];
+    placed.push({n, depth, ...pos[n.key]});
+    const ks = (kids[n.key] || []).sort((p, q) => q.at - p.at);
+    ks.forEach((k, i) => put(k, a + (i - (ks.length - 1) / 2) * (200 / (r + 200)), r + 200, depth + 1));
+  };
+  for (const k of keys) {
+    const span = (groups[k].length + .6) / total * Math.PI * 2, mid = a0 + span / 2;
+    pos['hub:' + k] = {x: Math.cos(mid) * R1 * ax, y: Math.sin(mid) * R1 * ay}; pos['hub:' + k] = window.roomFor?.(pos['hub:' + k].x, pos['hub:' + k].y) || pos['hub:' + k];
+    placed.push({hub: k, ...pos['hub:' + k]});
+    groups[k].forEach((n, i) => put(n, a0 + span * (i + .8) / (groups[k].length + .6), R2 + (i % rings) * 160, 0));
+    a0 += span;
+  }
+  // on a call, cards pushed out past the visuals pile up at the edges: walk each one outward until it clears the ones nearer the middle
+  if (window.roomFor?.(1, 0) !== undefined && document.body.classList.contains('oncall')) {
+    const cards = placed.filter(p => p.n).sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y)), done = [];
+    for (const c of cards) {
+      for (let k = 0; k < 40 && done.some(d => Math.abs(d.x - c.x) < 215 && Math.abs(d.y - c.y) < 88); k++) { c.x *= 1.06; c.y *= 1.06 }
+      pos[c.n.key] = {x: c.x, y: c.y}; done.push(c);
+    }
+  }
+  return placed;
+}
+
+// ---------- zoom and pan: scroll zooms where the pointer is, drag moves ----------
+const view = {s: 1, x: 0, y: 0, auto: true};
+let extent = [500, 400];
+function fit() {
+  const s = Math.min((innerWidth - 24) / 2 / extent[0], (innerHeight - 110) / 2 / extent[1], 1.15);
+  Object.assign(view, {s, x: 0, y: 18, auto: true});
+}
+function apply() {
+  $('stage').style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})`;
+  // the mascot stays at the middle of the canvas, but never leaves the screen
+  const mx = Math.min(innerWidth - 64, Math.max(64, innerWidth / 2 + view.x)), my = Math.min(innerHeight - 90, Math.max(110, innerHeight / 2 + view.y));
+  $('me').style.left = mx + 'px'; $('me').style.top = my + 'px';
+  $('says').style.left = mx + 'px'; $('says').style.top = my + 70 + 'px';
+  $('ask').style.left = Math.min(innerWidth - 12 - $('ask').offsetWidth / 2, Math.max(12 + $('ask').offsetWidth / 2, mx)) + 'px'; $('ask').style.top = Math.min(innerHeight - 140, my + 66) + 'px';
+}
+function zoomAt(px, py, k) {
+  const s = Math.min(3, Math.max(.12, view.s * k)), cx = px - innerWidth / 2, cy = py - innerHeight / 2;
+  view.x = cx - (cx - view.x) * s / view.s; view.y = cy - (cy - view.y) * s / view.s; view.s = s; view.auto = false;
+  apply();
+}
+let liveT;
+const live = () => { $('world').classList.add('live'); clearTimeout(liveT); liveT = setTimeout(() => $('world').classList.remove('live'), 150) };
+// on the whole window (cards and wires included), not only the bare background; scrolling inside a box still scrolls it
+addEventListener('wheel', e => {
+  if (focus || $('settings').classList.contains('open') || e.target.closest('#ask, #focus, #vis .slot')) return;
+  e.preventDefault(); live();
+  zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 16 : 1) * (e.ctrlKey ? .01 : .0025)));
+}, {passive: false});
+let gScale = 1;  // Safari's trackpad pinch
+addEventListener('gesturestart', e => { e.preventDefault(); gScale = 1 });
+addEventListener('gesturechange', e => { if (focus) return; e.preventDefault(); live(); zoomAt(e.clientX || innerWidth / 2, e.clientY || innerHeight / 2, e.scale / gScale); gScale = e.scale });
+const ptrs = new Map();
+let pinch = 0, moved = 0;
+// every press starts uncounted, or one drag would leave all later card clicks ignored
+$('world').addEventListener('pointerdown', e => { moved = 0; if (e.target.closest('.card, #vis .slot')) return; ptrs.set(e.pointerId, [e.clientX, e.clientY]); $('world').setPointerCapture(e.pointerId); $('world').classList.add('drag', 'live') });
+$('world').addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return;
+  const [ox, oy] = ptrs.get(e.pointerId);
+  ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (ptrs.size === 2) {
+    const [[ax, ay], [bx, by]] = [...ptrs.values()], d = Math.hypot(ax - bx, ay - by);
+    if (pinch) zoomAt((ax + bx) / 2, (ay + by) / 2, d / pinch);
+    pinch = d; return;
+  }
+  view.x += e.clientX - ox; view.y += e.clientY - oy; view.auto = false; moved += Math.abs(e.clientX - ox) + Math.abs(e.clientY - oy); apply();
+});
+const up = e => { ptrs.delete(e.pointerId); pinch = 0; if (!ptrs.size) $('world').classList.remove('drag', 'live') };
+$('world').addEventListener('pointerup', up); $('world').addEventListener('pointercancel', up);
+$('zIn').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, 1.35);
+$('zOut').onclick = () => zoomAt(innerWidth / 2, innerHeight / 2, 1 / 1.35);
+$('zFit').onclick = () => { fit(); apply() };
+
+// ---------- drawing ----------
+const els = {};
+let baseKey = '';
+function draw() {
+  const placed = layout(), q = queue(), live = new Set(), pri = {}, nx = nextUp(), nk = nx && keyOf(nx);
+  for (const x of q) pri[keyOf(x)] = Math.min(pri[keyOf(x)] ?? 9, rank(x));
+  const unread = new Set([...cards().map(keyOf), ...deskItems().map(x => x.key)]);
+  let ex = 300, ey = 240;
+  for (const p of placed) {
+    const id = p.n ? p.n.key : 'hub:' + p.hub;
+    live.add(id);
+    ex = Math.max(ex, Math.abs(p.x) + 105); ey = Math.max(ey, Math.abs(p.y) + 50);
+    let el = els[id];
+    if (!el) {
+      el = els[id] = document.createElement(p.n ? 'button' : 'div');
+      if (p.n) el.onclick = () => { if (moved < 6) openNode(id) };
+      el.style.left = '0px'; el.style.top = '0px';  // new cards slide out from the mascot
+      $('stage').appendChild(el);
+      el.getBoundingClientRect();
+    }
+    el.style.left = p.x + 'px'; el.style.top = p.y + 'px';
+    const n = p.n, c = colour(n ? n.project : p.hub);
+    el.style.setProperty('--c', c);
+    if (n) {
+      el.className = `card st-${n.state}${p.depth ? ' sub' : ''}${id === nk ? ' next' : id in pri ? ' pri-' + pri[id] : ''}${!unread.has(id) && !['working', 'queued', 'needs', 'asked'].includes(n.state) ? ' read' : ''}${routes.some(r => r.key === id) ? ' hit' : ''}`;
+      const html = `<b><span class="dot"></span>${n.desk ? '<span class="app" title="Chat in the Claude app">&lt;/&gt;</span>' : ''}<span>${esc(n.title)}</span>${id === nk ? '<span class="tag">next</span>' : id in pri ? `<span class="tag">${['asks', 'new', 'unread'][pri[id]]}</span>` : ''}</b><p>${esc(String(n.line).slice(0, 160))}</p>`;
+      if (el.innerHTML !== html) el.innerHTML = html;
+    } else { el.className = 'hub'; el.textContent = p.hub }
+  }
+  for (const id in els) if (!live.has(id)) { els[id].remove(); delete els[id] }
+  extent = [ex, ey];
+  if (view.auto) fit();
+  apply();
+  const key = JSON.stringify(placed.map(p => [p.hub, p.n?.key, Math.round(p.x), Math.round(p.y)]));
+  if (key !== baseKey) {
+    baseKey = key;
+    $('base').innerHTML = placed.map(p => {
+      const from = p.n ? (p.n.parent ? pos[p.n.parent] : pos['hub:' + p.n.project]) : {x: 0, y: 0}, c = colour(p.n ? p.n.project : p.hub);
+      return `<path class="w" style="stroke:${c}" d="M${from.x} ${from.y} Q${(from.x + p.x) / 2 * 1.06} ${(from.y + p.y) / 2 * 1.06} ${p.x} ${p.y}"/>`;
+    }).join('');
+  }
+  drawRoutes();
+  // a marching arrow from the mascot to the chat that picks him, and a button to open it
+  const np = nk && pos[nk], nn = nk && nodes().find(n => n.key === nk), nh = nn && (nn.parent ? pos[nn.parent] : pos['hub:' + nn.project]);
+  $('nextg').innerHTML = np && !focus ? `<path d="M0 0 L${nh.x} ${nh.y} L${np.x} ${np.y}"/>` : '';
+  const nb = $('nextBtn');
+  nb.hidden = !nx || !!focus;
+  if (nx) nb.innerHTML = `<b>Next for you:</b> ${esc(nx.kind === 'claude' ? 'an answer from Unwall' : nn?.title || 'a chat')} →`;
+  const busy = Object.values(threads).filter(t => !t.closed && ['working', 'queued'].includes(t.state)).length + desk.filter(c => c.state === 'working').length;
+  $('stats').innerHTML = `${q.length} waiting for you · ${busy} working${airOnline ? '' : ' · <span class="off">your Mac is offline</span>'}`;
+}
+let routeKey = '';
+function drawRoutes() {
+  routes = routes.filter(r => Date.now() - r.at < 9000);
+  const k = routes.map(r => r.key + r.at + JSON.stringify(pos[r.key])).join();
+  if (k === routeKey) return;
+  routeKey = k;
+  const byKey = Object.fromEntries(nodes().map(n => [n.key, n]));
+  $('routes').innerHTML = routes.filter(r => pos[r.key]).map(r => {
+    const n = byKey[r.key], h = pos['hub:' + n?.project] || {x: 0, y: 0}, p = pos[r.key];
+    const ang = Math.atan2(p.y - h.y, p.x - h.x), tip = [p.x - Math.cos(ang) * 40, p.y - Math.sin(ang) * 40];
+    const arrow = [[tip[0], tip[1]], [tip[0] - Math.cos(ang - .45) * 18, tip[1] - Math.sin(ang - .45) * 18], [tip[0] - Math.cos(ang + .45) * 18, tip[1] - Math.sin(ang + .45) * 18]];
+    return `<path class="route" d="M0 0 L${h.x} ${h.y} L${tip[0]} ${tip[1]}"/><polygon class="route-tip" points="${arrow.map(a => a.join(' ')).join(' ')}"/>`;
+  }).join('');
+}
+
+// ---------- the mascot listens: the browser records, the box writes it down ----------
+let sayTimer;
+function say(html, ms) {
+  clearTimeout(sayTimer);
+  $('says').innerHTML = html;
+  if (ms) sayTimer = setTimeout(() => { $('says').innerHTML = '' }, ms);
+}
+const mood = m => { $('me').classList.toggle('listening', m === 'listening'); $('me').classList.toggle('thinking', m === 'thinking'); $('me').classList.toggle('talking', m === 'talking') };
+// like Claude Jumper moving him on send: after he deals with one chat, the next one opens; never on its own
+function openNextSoon(ms = 450) { setTimeout(() => { const n = nextUp(); if (n && !focus && mode === 'idle' && $('ask').hidden) jump(n) }, ms) }
+$('nextBtn').onclick = () => { const n = nextUp(); if (n) jump(n) };
+const idleHint = () => { if (focus || mode !== 'idle' || pending || $('says').innerHTML || window.callOn?.()) return;
+  const n = queue().filter(x => x.kind !== 'claude').length;
+  $('me').classList.toggle('waiting', n > 0);
+  say(n ? `I've got ${n} thing${n > 1 ? 's' : ''} for you.<br><span class="hint">Tap me and I'll talk you through them</span>` : '<span class="hint">Tap me to talk</span>') };
+
+let mode = 'idle', rec, chunks = [], started = 0, into = null, audio;
+// the mic fills the box; Kamal reads it and presses Send
+async function listen(box) {
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio: true}) } catch { return say('I can’t use the microphone here: allow it for this page, or tap right ⌘ for Phusphus.', 6000) }
+  chunks = []; started = Date.now(); into = box;
+  rec = new MediaRecorder(stream);
+  rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+  rec.onstop = () => { stream.getTracks().forEach(t => t.stop()); meter(); micOn(false); if (mode === 'stopping') hear(new Blob(chunks, {type: rec.mimeType})); else { mode = 'idle'; mood() } };
+  rec.start(250);
+  mode = 'listening'; mood('listening'); meter(stream); micOn(true);
+  box.placeholder = 'Listening… click the mic again when done';
+}
+const micOn = on => document.querySelectorAll(`.mic[data-for="${into?.id}"]`).forEach(b => b.classList.toggle('on', on));
+function stopListening(keep) { mode = keep ? 'stopping' : 'cancel'; mood(keep ? 'thinking' : ''); try { rec.stop() } catch { mode = 'idle' } }
+async function hear(blob) {
+  const box = into;
+  box.placeholder = 'Writing down what you said…';
+  if (Date.now() - started < 700 || !blob.size) { mode = 'idle'; mood(); box.placeholder = 'Too short: try again'; return }
+  // titles help it spell our own words (Billmobi, GoStock, Unwall)
+  const hint = [...new Set(nodes().map(n => n.title))].join(', ').slice(0, 500);
+  const r = await fetch('/api/one/hear?hint=' + encodeURIComponent(hint), {method: 'POST', headers: {'content-type': blob.type || 'audio/webm'}, body: blob}).then(r => r.json()).catch(() => ({}));
+  mode = 'idle'; mood();
+  const text = (r.text || '').trim();
+  box.placeholder = text ? 'Say it or type it' : 'I didn’t catch any words: try again';
+  if (text) { box.value = (box.value.trim() + ' ' + text).trim(); box.dispatchEvent(new Event('input')) }
+  box.focus();
+}
+function meter(stream) {
+  if (audio) { audio.ctx.close(); audio = null; $('me').style.setProperty('--lvl', 0) }
+  if (!stream) return;
+  try {
+    const ctx = new AudioContext(), an = ctx.createAnalyser();
+    ctx.createMediaStreamSource(stream).connect(an); an.fftSize = 256;
+    const buf = new Uint8Array(an.fftSize); audio = {ctx};
+    const step = () => { if (audio?.ctx !== ctx) return; an.getByteTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128)); $('me').style.setProperty('--lvl', Math.min(1, m / 50).toFixed(2)); requestAnimationFrame(step) };
+    step();
+  } catch {}
+}
+
+async function send(text, to) {
+  if (to) {  // a briefing button answers one exact chat; the briefing stays open
+    const body = /^local_/.test(to) ? {text, desktop: to} : {text: `> (from Unwall's briefing)\n\n${text}`, quote: to};
+    say(`${esc(text)}<br><span class="hint">→ ${esc(/^local_/.test(to) ? deskById(to)?.title || 'chat' : threads[to]?.name || 'thread')}</span>`, 5000);
+    await post('/api/one', body); return setTimeout(poll, 200);
+  }
+  const it = focus?.item, body = {text};
+  if (it?.kind === 'desk') body.desktop = it.desk;
+  else if (it?.thread) {
+    body.quote = it.thread;
+    if (it.kind === 'ask' && it.text) body.text = `> ${it.text.replace(/\n/g, '\n> ')}\n\n${text}`;
+  }
+  pending = {text: body.text.trim(), after: last, at: Date.now()};
+  closeAsk();
+  mood('thinking');
+  say(it && it.kind !== 'claude' ? `${esc(text)}<br><span class="hint">→ ${esc(focusName())}</span>` : `${esc(text)}<br><span class="hint">finding where this goes…</span>`);
+  if (focus) { markSeen(it); closeFocus(false); openNextSoon(1800) }
+  await post('/api/one', body);
+  setTimeout(poll, 200);
+}
+
+// a button or box inside an answer replies to that chat, like typing it
+document.addEventListener('unwall-say', e => send(e.detail.words, e.detail.to));
+document.addEventListener('unwall-change', () => { $('fText').value = 'Change it: '; grow(); $('fText').focus() });
+
+// the whole conversation, oldest first; scroll up to read back
+const cleanYou = t => t.split(/Kamal's (?:new )?message:\s*/i).pop().replace(/^(> .*\n?)+\n*/, '').replace(/\n*\(Said by Kamal in Unwall's canvas[\s\S]*$/, '').trim();
+const convo = turns => turns.map(x => x.role === 'user' ? `<div class="turn you">${esc(cleanYou(x.text).slice(-1200))}</div>` : `<div class="turn claude">${md(x.text)}</div>`).join('');
+
+// the mascot talks: its sentences are read out, the components stay on screen
+let voiceOn = (() => { try { return localStorage.getItem('unwall-voice') !== 'off' } catch { return true } })();
+function speak(text) {
+  if (!voiceOn || !window.speechSynthesis) return;
+  const words = uiStrip(text).replace(/^(RECEIPT|NEXT|CHOICES):.*$/gm, '').replace(/[*_`#>|]/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/\s+/g, ' ').trim();
+  if (!words) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(words.slice(0, 1200));
+  u.voice = speechSynthesis.getVoices().find(v => /en-IN/.test(v.lang)) || speechSynthesis.getVoices().find(v => /^en/.test(v.lang)) || null;
+  u.rate = 1.05; mood('talking'); u.onend = () => mood(); speechSynthesis.speak(u);
+}
+const drawVoice = () => { $('voice').textContent = voiceOn ? '🔊' : '🔇'; $('voice').setAttribute('aria-label', voiceOn ? 'Mute the mascot' : 'Let the mascot talk') };
+
+// ---------- the card that jumps out ----------
+const deskById = id => desk.find(c => c.id === id);
+const focusName = () => { const it = focus?.item; return !it ? '' : it.kind === 'claude' ? 'Unwall' : it.kind === 'desk' ? deskById(it.desk)?.title || 'chat' : threads[it.thread]?.name || 'thread' };
+function openNode(key) {
+  const [k, id] = [key.slice(0, 1), key.slice(2)];
+  if (window.callOn?.()) return window.callPick?.(id);  // on a call, a click turns the talk to that chat
+  const item = queue().find(x => keyOf(x) === key) || (k === 'd' ? {kind: 'desk', desk: id, at: deskById(id)?.active, key} : cards().find(x => x.thread === id) || {kind: 'thread', thread: id});
+  jump(item);
+}
+async function jump(item) {
+  focus = {item};
+  document.body.classList.add('focused');
+  $('world').classList.add('blur');
+  const isDesk = item.kind === 'desk', c = isDesk ? deskById(item.desk) || {} : null, t = isDesk ? {} : threads[item.thread] || {};
+  const project = isDesk ? c.project || short(c.folder) : short(t.folder);
+  $('focus').style.setProperty('--c', item.kind === 'claude' ? 'var(--accent)' : colour(project));
+  $('fTitle').textContent = item.kind === 'claude' ? (item.brief ? 'Unwall: your briefing' : 'Unwall') : isDesk ? c.title : t.name || 'Thread';
+  const state = isDesk ? c.state : t.state;
+  $('fMeta').textContent = item.kind === 'claude' ? '' : `${project}${isDesk ? ' · Claude app' : ''} · ${{done: 'done', failed: 'failed', needs: 'waiting on you', asked: 'asked you', new: 'new reply', working: 'working', queued: 'queued', quiet: 'quiet'}[state] || ''}`;
+  $('fDot').parentElement.className = `st-${item.kind === 'claude' ? 'done' : state}`;
+  $('fBody').innerHTML = item.kind === 'claude' ? `${item.re && said[item.re] ? `<p class="you">You: ${esc(said[item.re])}</p>` : ''}${md(item.text)}` : '<p class="you">Loading…</p>';
+  $('fActs').innerHTML = `<span class="hint">Enter sends · Esc closes</span>` +
+    (isDesk ? `<a class="btn" href="claude://claude.ai/epitaxy/${encodeURIComponent(item.desk)}">Open in Claude</a>` : '') +
+    (item.kind === 'cross' ? `<button class="btn" data-cross="allow">Allow once</button><button class="btn" data-cross="deny">No</button>` : '') +
+    `<button class="btn" data-act="notnow" title="Skip it for now and open the next one">Not now</button>` +
+    (item.id || (isDesk && ['new', 'asked'].includes(c.state)) ? `<button class="btn primary" data-act="got" title="Mark it read and open the next one">Got it</button>` : '');
+  $('fText').value = ''; grow();
+  const f = $('focus');
+  f.hidden = false;
+  // zoom up out of its card on the canvas
+  const from = els[keyOf(item)]?.getBoundingClientRect(), to = f.getBoundingClientRect();
+  if (from && from.width) f.animate([{transform: `translate(calc(-50% + ${from.left - to.left}px), ${from.top - to.top}px) scale(${from.width / to.width})`, opacity: .4, transformOrigin: 'top left'}, {transform: 'translateX(-50%)', opacity: 1, transformOrigin: 'top left'}], {duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)'});
+  if ($('says').textContent === 'Click me to talk') say('');
+  if (isDesk) {
+    const r = await (await fetch('/api/one/desktop/' + encodeURIComponent(item.desk))).json().catch(() => ({}));
+    if (focus?.item !== item) return;
+    const ch = r.chat || c, ask = ch.needs || (ch.state === 'asked' && ch.summary);
+    $('fBody').innerHTML = (r.turns?.length ? convo(r.turns) : ch.last ? md(ch.last) : `<p>${esc(ch.summary || 'Nothing to show yet.')}</p>`) + (ask ? `<div class="ask">${esc(ask)}</div>` : '');
+    $('fBody').scrollTop = $('fBody').scrollHeight;
+  } else if (item.kind !== 'claude' && item.thread) {
+    const r = await (await fetch('/api/one/thread/' + item.thread)).json().catch(() => ({}));
+    if (focus?.item !== item) return;
+    const turns = r.turns || [], lastClaude = [...turns].reverse().find(x => x.role !== 'user'), lastYou = [...turns].reverse().find(x => x.role === 'user');
+    const ask = ['ask', 'cross'].includes(item.kind) ? item.text : (t.state === 'needs' && t.ask);
+    // the answer first, big; its components under it; the long text folded away
+    const head = t.receipt || (item.kind === 'receipt' && item.text), blocks = lastClaude ? uiBlocks(lastClaude.text) : '';
+    const youSaid = lastYou && lastYou.text.split(/Kamal's (?:new )?message:\s*/i).pop().replace(/^(> .*\n?)+\n*/, '').replace(/^"+|"+$/g, '').slice(-300);
+    const earlier = lastYou ? turns.slice(0, turns.lastIndexOf(lastYou)) : [];
+    $('fBody').innerHTML = (earlier.length ? convo(earlier) : '') + (youSaid ? `<div class="turn you">${esc(youSaid)}</div>` : '') +
+      (head && lastClaude ? `<p class="headline">${esc(head)}</p>${blocks}<details class="full"><summary>Full reply</summary>${md(uiStrip(lastClaude.text).replace(/^RECEIPT:[\s\S]*$/m, ''))}</details>`
+        : lastClaude ? md(lastClaude.text) : `<p>${esc(item.text || t.receipt || 'Nothing here yet.')}</p>`) + (ask ? `<div class="ask">${esc(ask)}</div>` : '');
+    $('fBody').scrollTop = earlier.length || ask ? $('fBody').scrollHeight : 0;
+  }
+}
+function closeFocus(pause) {
+  if (!focus) return;
+  window.speechSynthesis?.cancel();
+  const f = $('focus'), toEl = els[keyOf(focus.item)]?.getBoundingClientRect(), now = f.getBoundingClientRect();
+  focus = null;
+  if (mode === 'idle' && !pending) say('');
+  document.body.classList.remove('focused');
+  $('world').classList.remove('blur');
+  const done = () => { if (!focus) f.hidden = true };
+  if (toEl && toEl.width) f.animate([{transform: 'translateX(-50%)', opacity: 1, transformOrigin: 'top left'}, {transform: `translate(calc(-50% + ${toEl.left - now.left}px), ${toEl.top - now.top}px) scale(${toEl.width / now.width})`, opacity: 0, transformOrigin: 'top left'}], {duration: 300, easing: 'ease-in'}).onfinish = done;
+  else done();
+  draw();
+}
+const grow = () => { const t = $('fText'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px' };
+$('fText').addEventListener('input', grow);
+$('fText').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('fReply').requestSubmit() } });
+$('fReply').onsubmit = e => { e.preventDefault(); const t = $('fText').value.trim(); if (t) send(t) };
+function openAsk() { if (focus) return $('fText').focus(); say(''); $('ask').hidden = false; apply(); $('aText').focus() }
+function closeAsk() { if (mode === 'listening' && into?.id === 'aText') stopListening(false); $('ask').hidden = true }
+// the mascot is a phone: tap to call, tap again to hang up; typing is the keyboard button
+$('me').onclick = () => window.callOn?.() ? window.callTap() : (!$('ask').hidden ? closeAsk() : startCall());
+$('typeBtn').onclick = () => $('ask').hidden ? openAsk() : closeAsk();
+$('hangup').onclick = () => endCall();
+document.addEventListener('click', e => {
+  const m = e.target.closest('.mic');
+  if (!m || mode === 'hearing') return;
+  mode === 'listening' ? stopListening(true) : listen($(m.dataset.for));
+});
+$('aText').addEventListener('input', e => { const t = e.target; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px' });
+$('aText').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('ask').requestSubmit() } });
+$('ask').onsubmit = e => { e.preventDefault(); const t = $('aText').value.trim(); if (t) { $('aText').value = ''; send(t) } };
+$('fClose').onclick = () => closeFocus(true);
+$('briefMe').onclick = () => send('Brief me: what needs me right now?');
+$('voice').onclick = () => { voiceOn = !voiceOn; try { localStorage.setItem('unwall-voice', voiceOn ? 'on' : 'off') } catch {} if (!voiceOn) speechSynthesis?.cancel(); drawVoice() };
+drawVoice();
+$('fActs').onclick = e => {
+  if (!focus) return;
+  const it = focus.item, a = e.target.dataset.act, c = e.target.dataset.cross;
+  if (a === 'got') { markSeen(it); closeFocus(false); openNextSoon() }
+  if (a === 'notnow') { notNow.add(keyOf(it) + it.at); closeFocus(false); openNextSoon() }
+  if (c) { post('/api/one', {text: c === 'allow' ? 'Allow once' : 'No', quote: it.thread, cross: c}); markSeen(it); closeFocus(false); setTimeout(poll, 200) }
+};
+$('gear').onclick = () => { $('settings').innerHTML = '<iframe src="/settings.html" title="Settings"></iframe>'; $('settings').classList.add('open') };
+addEventListener('message', e => { if (e.origin === location.origin && e.data === 'unwall-close-settings') $('settings').classList.remove('open') });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    if (window.callOn?.()) return endCall();
+    if ($('settings').classList.contains('open')) return $('settings').classList.remove('open');
+    if (mode === 'listening') return stopListening(false);
+    if (!$('ask').hidden) return closeAsk();
+    if (e.target.id === 'fText' && e.target.value) return;
+    closeFocus(true);
+  }
+  if (e.code === 'Space' && !e.repeat && e.target === document.body) { e.preventDefault(); $('me').click() }
+});
+addEventListener('resize', () => { baseKey = routeKey = ''; draw() });
+
+// ---------- talking to the box ----------
+const said = {};
+let polling = false;
+async function poll() {
+  if (polling) return;
+  polling = true;
+  try {
+    const r = await (await fetch(`/api/one?after=${last}&d=${deskAt}`)).json();
+    const fresh = r.stream.filter(x => x.id > last);
+    all.push(...fresh); (r.seen || []).forEach(id => seen.add(id));
+    if (!booted) { booted = true; if (!(r.seen || []).length) cards().filter(x => x.kind !== 'ask').forEach(markSeen) }
+    if (fresh.length) last = fresh.at(-1).id;
+    threads = r.threads; airOnline = r.airOnline; dseen = {...(r.dseen || {}), ...dseen};
+    if (r.desk) { desk = r.desk; deskAt = r.deskAt; jorder = r.jorder || jorder }
+    for (const x of fresh) if (x.kind === 'you') said[x.id] = x.text.replace(/^(> .*\n?)+\n*/, '');
+    // where did the last message go?
+    if (pending) {
+      if (!pending.id) pending.id = all.find(x => x.kind === 'you' && x.id > pending.after && x.text === pending.text)?.id;
+      const a = pending.id && all.find(x => x.re === pending.id && ['ack', 'claude'].includes(x.kind));
+      if (a) {
+        mood();
+        if (a.kind === 'ack' && a.desktop) { routes.push({key: 'd:' + a.desktop, at: Date.now()}); say(`Sent to <b>${esc(a.title || deskById(a.desktop)?.title)}</b> in the Claude app`, 5000) }
+        else if (a.kind === 'ack') { routes.push({key: 't:' + a.thread, at: Date.now()}); say(`Sent to <b>${esc(threads[a.thread]?.name)}</b>${a.fresh ? ' (new thread)' : a.reopened ? ' (reopened)' : ''}`, 5000) }
+        else { say(''); jump(a); speak(a.text) }
+        pending = null;
+      } else if (Date.now() - pending.at > 60000 && !airOnline) { mood(); say('Your Mac is offline: it goes out when it wakes.', 6000); pending = null }
+    }
+    draw();
+    idleHint();
+  } catch {} finally { polling = false }
+}
+setInterval(poll, 1500);
+setInterval(drawRoutes, 3000);  // fades arrows even when nothing new arrives
+
+// ---------- #mock: fake threads and chats, sends nothing ----------
+const ui = o => '```ui\n' + JSON.stringify(o) + '\n```\n';
+const RICH = {
+  a5: 'Three offices fit under ₹18k. 41 City Hub is the one Firoz called about.\n\n' +
+    ui({type: 'stats', items: [{label: 'Cheapest', value: '₹12,000', note: 'Yerawada'}, {label: 'Your cap', value: '₹15,000'}, {label: 'Seen', value: 3}]}) +
+    ui({type: 'table', title: 'Offices near you', columns: ['Place', 'Rent', 'Seats', 'Visited'], rows: [['41 City Hub', '₹15,000', 4, '5 Nov'], ['Hadapsar Cowork', '₹12,000', 2, 'no'], ['Yerawada loft', '₹18,000', 6, 'no']]}) +
+    ui({type: 'choices', options: [{label: 'Call Firoz at 11', note: 'offer ₹15k for 11 months', rec: true}, {label: 'Visit Hadapsar first'}]}) +
+    'RECEIPT: 41 City Hub at ₹15k looks doable; Firoz is the one to call.',
+  a2: 'Draft is ready. Here is exactly what goes to Sayan.\n\n' +
+    ui({type: 'confirm', action: 'Send', to: 'Sayan', via: 'WhatsApp', text: 'Here is the canvas so far, see the Next button in action.', attachment: {kind: 'video', name: 'Screen Recording 2026-12-05 at 01.58.mov'}}) +
+    'RECEIPT: Waiting on your Send.',
+  a1: 'Sticker printing works now. Here is where each size stands.\n\n' +
+    ui({type: 'steps', items: [{text: 'Find the paper size bug', done: true}, {text: 'Ship 1.1.17 to Papa', done: true}, {text: 'Papa prints a real label'}]}) +
+    ui({type: 'bars', title: 'Prints this week', items: [{label: '50x30', value: 42}, {label: '38x25', value: 17}, {label: '100x50', value: 4}]}) +
+    ui({type: 'input', label: 'Which size does Papa use most?', placeholder: 'e.g. 50x30', button: 'Tell it'}) +
+    'RECEIPT: Sticker size 50x30 prints clean now.',
+};
+function mockFetch(u, o = {}) {
+  const M = window.M ||= (() => {
+    const now = Date.now(), m = 60e3;
+    const th = [
+      ['a1', 'Billmobi sticker printing', 'billmobi', 'done', 'Sticker size 50x30 prints clean now; shipped 1.1.17 to Papa’s phone.'],
+      ['a2', 'Papa’s shop voice agent', 'billmobi', 'needs', 'Draft script ready.', 'Should calls after 9pm go to voicemail or to you?'],
+      ['a3', 'Ideato beta bugs', 'ideato', 'working', '', null, 'fix the join wizard crash'],
+      ['a5', 'TOPC House flats', 'topc', 'done', 'Found 3 flats in Hadapsar/Yerawada at ₹12k–₹18k.'],
+      ['a7', 'Unwall canvas', 'unwall-chat', 'working', '', null, 'mascot and radial map'],
+    ];
+    const threads = {}, stream = [];
+    let seq = 0;
+    th.forEach(([id, name, folder, state, receipt, ask, last], i) => {
+      threads[id] = {id, name, folder, state, receipt, ask, last};
+      stream.push({id: ++seq, at: now - (40 - i * 3) * m, kind: 'you', text: last || 'Look into ' + name, thread: id});
+      if (receipt) stream.push({id: ++seq, at: now - (30 - i * 3) * m, kind: 'receipt', thread: id, text: receipt});
+      if (ask) stream.push({id: ++seq, at: now - (29 - i * 3) * m, kind: 'ask', thread: id, text: ask});
+    });
+    const dk = [
+      ['p1', 'Dan call: live support', 'gostock', null, 'new', 'Per-shipment bills built locally'],
+      ['p2', 'QBD: one bill per receipt', 'gostock', 'p1', 'working', 'CI green; reading integration scan'],
+      ['p3', 'Fix call-transcript capture', 'gostock', 'p1', 'quiet', 'MR to staging; 30 calls still missing'],
+      ['p4', 'Printer troubleshooting', 'billmobi', null, 'asked', 'Ready for test print', 'Print a test sticker now?'],
+      ['p5', 'Landing pages for ideas', 'topc', null, 'quiet', 'Profiley page live'],
+      ['p6', 'Build3 team composition', 'topc', null, 'quiet', ''],
+      ['p7', 'Shopping list: blade cutter', 'topc', 'p6', 'quiet', 'Saved in Ramu'],
+      ['p8', 'Apricot missing entries', 'peoplewiz', null, 'new', 'Found 4 missing days'],
+    ].map(([id, title, project, parent, state, summary, needs], i) => ({id: 'local_' + id, title, project, folder: '', parent: parent && 'local_' + parent, state, summary, needs: needs || '', active: now - i * 7 * m, last: `**${title}**\n\n${summary}.\n\n- checked it twice\n- nothing else open`}));
+    return {threads, stream, seq, seen: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], desk: dk, dseen: {}};
+  })();
+  const ok = o => Promise.resolve(new Response(JSON.stringify(o), {headers: {'content-type': 'application/json'}}));
+  const push = x => { M.stream.push({id: ++M.seq, at: Date.now(), ...x}); return M.seq };
+  if (u.startsWith('/api/one?')) return ok({stream: M.stream.filter(x => x.id > +new URLSearchParams(u.split('?')[1]).get('after')), threads: structuredClone(M.threads), airOnline: true, seen: M.seen, dseen: M.dseen, desk: M.desk.map(c => ({...c, last: undefined})), deskAt: 1, jorder: {order: ['billmobi', 'gostock', 'peoplewiz', 'claude jumper', 'topc'], aliases: {}}, settings: {}});
+  if (u.startsWith('/api/one/hear')) return ok({text: 'Billmobi: check the printer queue'});
+  if (u === '/api/one/voice') return rawFetch(u, o);  // a real call even on mock data
+  if (u === '/api/one/notes') return ok({notes: {
+    local_p4: {stands: 'The printer is at Papa’s shop and prints 50x30 stickers cleanly on build 1.1.17.', open: ['Print a test sticker now, or let Papa test it himself?', 'Turn on the Ramu bridge for Vyapar photos?'],
+      media: [{kind: 'image', url: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><rect width="300" height="200" fill="#f3efe6"/><rect x="40" y="40" width="220" height="120" rx="10" fill="#fff" stroke="#c96442" stroke-width="3"/><text x="150" y="95" font-size="20" text-anchor="middle" font-family="sans-serif">Shree Ganesh Kirana</text><text x="150" y="125" font-size="16" text-anchor="middle" font-family="sans-serif">MRP ₹45 · 50x30</text></svg>'), title: 'Test sticker'},
+        {kind: 'link', url: 'https://github.com/kamal0808/unwall-chat/pull/16', title: 'PR 16: Canvas and voice'}]},
+    local_p2: {stands: 'QBD bills come out one per receipt; CI is green.', open: ['Ship to staging now or wait for Dan?'], media: [{kind: 'link', url: 'https://github.com/kamal0808/unwall-chat/pull/17', title: 'Staging MR'}]}}});
+  if (u === '/api/one/calls') return ok({ok: true, calls: []});
+  if (u.startsWith('/api/one/preview')) return ok({title: '', image: ''});
+  if (u === '/api/one/seen') { const b = JSON.parse(o.body); M.seen.push(...(b.ids || [])); Object.assign(M.dseen, b.desktop || {}); return ok({ok: true}) }
+  if (u.startsWith('/api/one/desktop/')) { const c = M.desk.find(c => c.id === decodeURIComponent(u.split('/').pop())); return ok({chat: c, turns: [1, 2, 3, 4].flatMap(i => [{role: 'user', text: `Step ${i} for ${c.title}?`}, {role: 'claude', text: `Step ${i} done.\n\n- checked it\n- nothing else open`}])}) }
+  if (u.startsWith('/api/one/thread/')) { const t = M.threads[u.split('/').pop()]; return ok({thread: t, turns: [{role: 'user', text: t.last || 'Look into ' + t.name}, {role: 'claude', text: RICH[t.id] || `**${t.name}**\n\n${t.receipt || 'Working on it.'}\n\n- checked the files\n- ran it once on the mini`}]}) }
+  if (u === '/api/one') {
+    const b = JSON.parse(o.body), re = push({kind: 'you', text: b.text, thread: b.quote, desktop: b.desktop});
+    if (/brief me/i.test(b.text)) { setTimeout(() => push({kind: 'claude', re, brief: true, text: 'Billmobi first. The printer is with Papa, and that chat wants a test sticker before you call it done.\n\n' + ui({type: 'choices', options: [{label: 'Print a test now', to: 'local_p4', say: 'Yes, print a test sticker now', rec: true}, {label: 'Papa will test', to: 'local_p4', say: 'Papa will test it himself, close this out'}]}) + 'GoStock next. Dan wants live support on the per-shipment bills, and QBD is green.\n\n' + ui({type: 'choices', options: [{label: 'Ship QBD', to: 'local_p2', say: 'Ship it to staging', rec: true}, {label: 'Wait for Dan', to: 'local_p1', say: 'Hold until Dan confirms'}]}) + ui({type: 'choices', options: [{label: 'Next', say: 'Brief me: the next projects'}]})}), 1500); return ok({ok: true}) }
+    setTimeout(() => {
+      if (b.desktop) return push({kind: 'ack', desktop: b.desktop, re});
+      const hit = b.quote || Object.values(M.threads).find(t => b.text.toLowerCase().includes(t.name.split(' ')[0].toLowerCase()))?.id;
+      let id = hit;
+      if (!id) { id = 'n' + re; M.threads[id] = {id, name: b.text.split(' ').slice(0, 4).join(' '), folder: 'topc', state: 'queued'} }
+      Object.assign(M.threads[id], {state: 'working', ask: null, last: b.text.slice(0, 80)});
+      push({kind: 'ack', thread: id, re, fresh: !hit});
+      setTimeout(() => { Object.assign(M.threads[id], {state: 'done', receipt: 'Done (mock): ' + b.text.replace(/^(> .*\n?)+\n*/, '').slice(0, 80)}); push({kind: 'receipt', thread: id, text: M.threads[id].receipt}) }, 6000);
+    }, 1400);
+    return ok({ok: true});
+  }
+  return ok({});
+}
+if (MOCK) { const b = document.createElement('div'); b.className = 'mockbar'; b.textContent = 'Mock data: nothing is sent'; document.body.appendChild(b) }
+
+poll();
+</script>
+<script src="/vis.js"></script>
+<script src="/ring.js"></script>
+<script src="/brain-call.js"></script>
+</body>
+</html>
