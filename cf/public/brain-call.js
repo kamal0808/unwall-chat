@@ -130,8 +130,16 @@
         onChunk(f) }
     }).catch(() => {});
   }
+  // fillers are kept in the browser after the first call, so "Hey Kamal" and "mm" play at once even when Cloudflare is slow
   async function pcmClip(text) {
-    const parts = []; await pcmStream(text, f => parts.push(f));
+    const key = 'fill:' + text; let parts = [];
+    try { const c = localStorage.getItem(key); if (c) { const b = Uint8Array.from(atob(c), x => x.charCodeAt(0)); parts = [new Float32Array(new Int16Array(b.buffer)).map(x => x / 32768)] } } catch {}
+    if (!parts.length) {
+      await pcmStream(text, f => parts.push(f));
+      try { const all = new Int16Array(parts.reduce((a, p) => a + p.length, 0)); let o = 0; for (const p of parts) for (const x of p) all[o++] = x * 32768;
+        let bin = ''; const u = new Uint8Array(all.buffer); for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode(...u.subarray(i, i + 0x8000));
+        if (all.length) localStorage.setItem(key, btoa(bin)) } catch {}
+    }
     const n = parts.reduce((a, p) => a + p.length, 0); if (!n || !ctx) return null;
     const b = ctx.createBuffer(1, n, 24000), d = b.getChannelData(0); let o = 0; for (const p of parts) { d.set(p, o); o += p.length } return b;
   }
