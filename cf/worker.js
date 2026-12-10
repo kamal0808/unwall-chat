@@ -13,6 +13,7 @@ export default {
       const [ts, sig] = (url.searchParams.get('t') || '').split('.');
       if (!ts || Date.now() - Number(ts) > 60000 || sig !== await sign(env.UNWALL_KEY, ts)) return json({error: 'locked'}, 401);
       // Deepgram Flux: streaming speech-to-text that also says when he has finished his turn, so nothing waits on a silence timer
+      if (!env.AI) return json({error: 'no live hearing on the backup box'}, 503);  // the page falls back to the browser's own
       return env.AI.run('@cf/deepgram/flux', {encoding: 'linear16', sample_rate: '16000', eot_threshold: '0.7', eager_eot_threshold: '0.4', eot_timeout_ms: '3000'}, {websocket: true});
     }
     // one key for the page and the relay; the page keeps it in localStorage
@@ -66,6 +67,7 @@ export default {
     }
     // voice from the canvas: the browser records, Workers AI (Whisper) writes it down, so it works in every browser
     if (url.pathname === '/api/one/hear' && req.method === 'POST') {
+      if (!env.AI) return json({error: 'no hearing on the backup box'}, 503);
       const b = new Uint8Array(await req.arrayBuffer());
       if (!b.length || b.length > 10e6) return json({error: 'no audio or too long'}, 400);
       let bin = '';
@@ -108,6 +110,9 @@ export default {
     if (url.pathname === '/api/one/speak' && req.method === 'POST') {
       const {text, model, pcm} = await req.json().catch(() => ({}));
       if (!text || String(text).length > 2000) return json({error: 'bad text'}, 400);
+      // the backup box on the mini has no Workers AI: its own voice (macOS say, mirror/say-server.py) speaks instead
+      if (!env.AI) { const r = await fetch(env.LOCAL_TTS || 'http://127.0.0.1:8814/say', {method: 'POST', body: JSON.stringify({text})}).catch(() => null);
+        return r?.ok ? new Response(r.body, {headers: {'content-type': 'audio/l16;rate=24000'}}) : json({error: 'no voice'}, 502) }
       // pcm: raw 24 kHz 16-bit audio, streamed, so the page starts playing the first bytes instead of waiting for the whole clip
       if (pcm) try {
         const out = await env.AI.run('@cf/deepgram/aura-2-en', {text: String(text), speaker: 'thalia', encoding: 'linear16', container: 'none', sample_rate: 24000}, {returnRawResponse: true});

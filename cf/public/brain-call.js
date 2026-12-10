@@ -35,11 +35,26 @@
         if (m.event === 'EagerEndOfTurn' && text && !echo(text) && acked !== m.turn_index) { acked = m.turn_index; filler('ack') }
         if (m.event === 'EndOfTurn' && text && !echo(text)) heard(text, acked === m.turn_index); };
       s.onclose = () => { if (ws === s) { ws = null; if (on) setTimeout(listen, 300) } };
-    } catch { ws = null }
+    } catch { ws = null; browserEars() }
+  }
+  // no live hearing (the backup box on the mini has no Cloudflare speech): the browser's own speech recognition hears him
+  let rec = null;
+  function browserEars() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR || rec) return;
+    rec = new SR(); rec.continuous = true; rec.interimResults = true; rec.lang = 'en-IN';
+    rec.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i], text = r[0].transcript.trim();
+      if (!text || echo(text)) continue;
+      if (!r.isFinal) { if (talking() && text.split(/\s+/).length >= 3) bargeIn(); continue }
+      heard(text, false) } };
+    rec.onend = () => { if (on && rec) try { rec.start() } catch {} };
+    try { rec.start() } catch {}
+    window.browserEarsOn = true;
   }
   // he started talking over it: stop at once, and drop the rest of that reply
   function bargeIn() { if (!talking()) return; stopPlayback(); hushed = true; mood('listening') }
   function frame(f) {
+    if (rec) return;  // the browser is listening itself
     if (ws?.readyState === 1) { const b = new Int16Array(f.length); for (let i = 0; i < f.length; i++) b[i] = Math.max(-1, Math.min(1, f[i])) * 32767; ws.send(b.buffer); return }
     if (talking()) { speaking = false; speech = []; silentMs = 0; return }
     let e = 0; for (const x of f) e += x * x; const rms = Math.sqrt(e / f.length);
@@ -212,7 +227,7 @@
   }
   function endCall() {
     if (!on) return;
-    on = false; clearTimeout(bridge); stopPlayback(); say1 = Promise.resolve(); try { ws?.close() } catch {} ws = null;
+    on = false; clearTimeout(bridge); stopPlayback(); say1 = Promise.resolve(); try { ws?.close() } catch {} ws = null; try { const r = rec; rec = null; r?.stop() } catch {}
     mic?.getTracks().forEach(t => t.stop()); try { ctx?.close() } catch {}
     document.body.classList.remove('oncall'); document.getElementById('callq')?.remove(); $('me').classList.remove('ringing'); mood(''); window.hideShow?.();
     post('/api/one/voice-turn', {text: '(Kamal hung up. Keep any background work going; tell him next time.)'});
