@@ -6,7 +6,7 @@ Holds one request open to the Unwall box on Cloudflare (answered when there is a
 thread, using the Claude Code engine already installed here, in Kamal's real folders and tools.
 Idle cost is one sleeping HTTP request; Claude runs get low CPU priority.
 """
-import base64, glob, hashlib, importlib.util, json, os, re, signal, socket, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
+import base64, queue, glob, hashlib, importlib.util, json, os, re, signal, socket, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
 
 # IPv6 to Cloudflare hangs for minutes on the home network while IPv4 answers at once; urllib has no fallback, so use IPv4
 _gai = socket.getaddrinfo
@@ -821,6 +821,24 @@ class Brain:
         self.buf, self.spoke, self.quiet = "", False, False
         self.on, self.busy, self.desk, self.notes, self.ready, self.watching = False, False, [], [], {}, set()
         self.api, self.last = False, ""
+        # the call's words go out from their own thread, in order and retried, so a slow or dropped Cloudflare connection
+        # never stops the brain's replies being read (a crash there left calls silent after "Hey Kamal", 2026-12-10)
+        self.outq = queue.Queue()
+        threading.Thread(target=self.send_loop, daemon=True).start()
+
+    def emit(self, **e):
+        self.outq.put(e)
+
+    def send_loop(self):
+        while True:
+            e = self.outq.get()
+            for i in range(4):
+                try:
+                    event(**e)
+                    break
+                except Exception as x:
+                    print("voice send:", str(x)[:120], flush=True)
+                    time.sleep(0.5 * (i + 1))
 
     # ---- the call's background: prepare the next items before they're needed, and bring finished work back in ----
     def chat(self, cid):
@@ -948,12 +966,12 @@ class Brain:
                 sentence = m.group(1).strip()
                 self.buf = self.buf[m.end():]
                 if sentence and not re.fullmatch(r"\(?(noise|ok)\)?\.?", sentence, re.I):
-                    event(kind="voice", text=sentence)
+                    self.emit(kind="voice", text=sentence)
                     self.spoke = True
         elif t == "content_block_stop":
             tail = re.sub(r"```[\s\S]*?```", "", self.buf).split("```")[0].strip()
             if tail and self.spoke and not re.fullmatch(r"\(?(noise|ok)\)?\.?", tail, re.I):
-                event(kind="voice", text=tail)
+                self.emit(kind="voice", text=tail)
             self.buf = ""
 
     def read(self, p):
@@ -962,10 +980,18 @@ class Brain:
                 ev = json.loads(line)
             except ValueError:
                 continue
+            try:
+                if self.handle_event(ev, p):
+                    return
+            except Exception as x:  # one bad event must never stop the call from hearing the rest
+                print("brain read:", str(x)[:200], flush=True)
+
+    def handle_event(self, ev, p):
+        if True:
             if ev.get("type") == "system" and ev.get("session_id"):
                 self.sid = ev["session_id"]
             elif self.quiet and ev.get("type") != "result":
-                continue
+                return False
             elif ev.get("type") == "stream_event" and not ev.get("parent_tool_use_id"):
                 self.stream(ev.get("event") or {})
             elif ev.get("type") == "assistant" and not ev.get("parent_tool_use_id"):
@@ -978,9 +1004,9 @@ class Brain:
                             self.queue_seen(b["text"])
                             rest = show_files(b["text"].strip()) if not self.spoke else "\n".join(re.findall(r"```ui[\s\S]*?```", show_files(b["text"])))
                             if rest.strip():
-                                event(kind="voice", text=rest)
+                                self.emit(kind="voice", text=rest)
                         elif b.get("type") == "tool_use":
-                            event(kind="voice", tool=b.get("name", ""))
+                            self.emit(kind="voice", tool=b.get("name", ""))
                     except Exception as e:
                         print("brain event:", str(e)[:200], flush=True)
             elif ev.get("type") == "result" and self.quiet:
@@ -988,7 +1014,7 @@ class Brain:
             elif ev.get("type") == "result":
                 self.busy = False
                 try:
-                    event(kind="voice", done=True)
+                    self.emit(kind="voice", done=True)
                 except Exception:
                     pass
                 if self.reset:
@@ -996,7 +1022,8 @@ class Brain:
                         self.reset, self.sid = False, None
                         p.terminate()
                         self.start()  # warm for the next call
-                    return
+                    return True
+        return False
 
 
 BRAIN = Brain()
