@@ -13,8 +13,12 @@ IMG_DIR = os.path.join(HOME, ".cache/unwall-images")
 CLAUDE = os.path.join(HOME, ".local/bin/claude")
 DEV = os.path.join(HOME, "dev")
 MODELS = {"Haiku": "haiku", "Sonnet": "sonnet", "Opus": "opus"}
-# PeopleWiz folders sign in with their own Claude account, as Kamal's shell does
-OTHER_ACCOUNT = {"dashoz": "~/.claude-peoplewiz-info", "peoplewiz": "~/.claude-peoplewiz-info"}
+# PeopleWiz folders use PeopleWiz's Claude account and never spill to Link's; Link's client folders never spill to
+# PeopleWiz's. Everything else (TOPC) runs on Link's and spills to PeopleWiz's at the limit (Kamal, 2026-12-10).
+PEOPLEWIZ = ("dashoz", "peoplewiz", "apricot")
+LINK_ONLY = ("stockup", "gostock", "core-shopify")
+PEOPLEWIZ_DIR = "~/.claude-peoplewiz-info"
+LIMIT = re.compile(r"hit your .{0,20}limit", re.I)
 SESSIONS = os.path.join(HOME, "Library/Application Support/Claude/claude-code-sessions")
 RECEIPT = """Finish the whole job in this one turn, as a colleague handed it and left alone would: do every step yourself, try another route when one fails, check the result, and take the time it needs (half an hour is fine). Don't stop to report progress, offer the next step, or ask whether or where to start: read, research, draft, build and test without asking, and when there are several ways, pick one, say which, and carry on. If he asked to talk something through, talk.
 Stop before the job is done only when every step left needs Kamal himself: his yes before sending, posting, paying, deleting or changing something live (unless he already said yes, always), his login, CAPTCHA, phone or card, or a fact only he has. Do everything else first, then ask for all of it at once.
@@ -92,23 +96,35 @@ def save_thread(t, log=None):
     call("/api/relay/thread", {"thread": t, "log": log or []}, timeout=30)
 
 
+def accounts(top, resume):
+    """Claude logins to try for a folder, in order: dicts of env changes."""
+    link = {"CLAUDE_CODE_OAUTH_TOKEN": CFG["CLAUDE_CODE_OAUTH_TOKEN"]} if CFG.get("CLAUDE_CODE_OAUTH_TOKEN") else {}
+    # a token shares ~/.claude, so sessions resume across accounts; the old login folder keeps its own sessions
+    pw = ({"CLAUDE_CODE_OAUTH_TOKEN": CFG["PEOPLEWIZ_CLAUDE_TOKEN"]} if CFG.get("PEOPLEWIZ_CLAUDE_TOKEN")
+          else {"CLAUDE_CONFIG_DIR": os.path.expanduser(PEOPLEWIZ_DIR), "CLAUDE_CODE_OAUTH_TOKEN": None})
+    if top.startswith(PEOPLEWIZ):
+        return [pw]
+    if top.startswith(LINK_ONLY) or (resume and "CLAUDE_CONFIG_DIR" in pw):
+        return [link]
+    return [link, pw]
+
+
 def claude(prompt, cwd, model, resume=None, append=None, tools=True, fork=False, tid=None):
     cwd = cwd if os.path.isdir(cwd) else os.path.join(DEV, "topc")
-    env = dict(os.environ, PATH=f"{HOME}/.local/bin:/opt/homebrew/bin:/usr/bin:/bin", UNWALL_RELAY="1")
-    top = os.path.relpath(cwd, DEV).split(os.sep)[0]
-    if top in OTHER_ACCOUNT:
-        env["CLAUDE_CONFIG_DIR"] = os.path.expanduser(OTHER_ACCOUNT[top])
-    elif CFG.get("CLAUDE_CODE_OAUTH_TOKEN"):
-        env["CLAUDE_CODE_OAUTH_TOKEN"] = CFG["CLAUDE_CODE_OAUTH_TOKEN"]
+    base = dict(os.environ, PATH=f"{HOME}/.local/bin:/opt/homebrew/bin:/usr/bin:/bin", UNWALL_RELAY="1")
     cmd = ["nice", "-n", "10", CLAUDE, "-p", prompt, "--output-format", "json", "--model", model, "--permission-mode", "auto"]
     if append:
         cmd += ["--append-system-prompt", append]
     if resume:
         cmd += ["--resume", resume] + (["--fork-session"] if fork else [])
-    if tools is not True:
-        cmd += ["--tools", tools or ""]
-    p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=3600)
-    r = json.loads(p.stdout or "{}")
+    if not tools:
+        cmd += ["--tools", ""]
+    for acct in accounts(os.path.relpath(cwd, DEV).split(os.sep)[0], resume):
+        env = {k: v for k, v in {**base, **acct}.items() if v is not None}
+        p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=1800)
+        r = json.loads(p.stdout or "{}")
+        if not LIMIT.search(r.get("result") or p.stderr or ""):
+            break
     if p.returncode or r.get("is_error"):
         raise RuntimeError((r.get("result") or p.stderr or "claude failed")[-300:])
     u = r.get("usage") or {}
