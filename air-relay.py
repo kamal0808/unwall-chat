@@ -90,7 +90,8 @@ def config():
 
 
 CFG = config()
-SERVER = CFG.get("UNWALL", "http://100.92.24.17:4321")
+# UNWALL_BOX: a second relay serves the backup box on the Mac mini, for when Cloudflare is slow (unwall-tasks#60)
+SERVER = os.environ.get("UNWALL_BOX") or CFG.get("UNWALL", "http://100.92.24.17:4321")
 
 
 def call(path, body=None, timeout=70):
@@ -1100,7 +1101,8 @@ def main():
     # a thread can run for an hour, and the box must not go deaf for that long
     signal.signal(signal.SIGTERM, lambda *_: HALT.set())
     threading.Thread(target=publish_desktop, daemon=True).start()
-    threading.Thread(target=lambda: BRAIN.lock.acquire() and (BRAIN.start(), BRAIN.lock.release()), daemon=True).start()  # warm the voice before the first call
+    if not os.environ.get("UNWALL_BOX"):  # the backup box has no voice calls
+        threading.Thread(target=lambda: BRAIN.lock.acquire() and (BRAIN.start(), BRAIN.lock.release()), daemon=True).start()  # warm the voice before the first call
     threading.Thread(target=note_loop, daemon=True).start()
     workers = []
     while not HALT.is_set() or any(w.is_alive() for w in workers):
