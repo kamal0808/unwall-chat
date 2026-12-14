@@ -203,7 +203,9 @@ ${ctx || '(not loaded)'}`;
         if (!node.port.onmessage) node.port.onmessage = e => { if (ws?.readyState !== 1) return; const f = e.data, pcm = new Uint8Array(f.length * 2), v = new DataView(pcm.buffer);
           for (let i = 0; i < f.length; i++) v.setInt16(i * 2, Math.max(-1, Math.min(1, f[i])) * 32767 | 0, true);
           ws.send(JSON.stringify({realtimeInput: {audio: {mimeType: 'audio/pcm;rate=16000', data: b64(pcm)}}})) };
-        if (!resumed) ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: walkedIn ? '(Kamal just walked into the Den. He has not looked at a screen or pressed anything. Greet him by name in one short warm line, then tell him the one thing that matters most right now and start on it.)' : '(Kamal just picked up. Greet him in one short line, then lay out the plan for this call and start on the first item.)'}]}], turnComplete: true}}));
+        tries = 0;
+        if (!resumed && carryOn) { carryOn = false; ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: '(The line dropped for a moment and came back. Do not greet again: carry on exactly where you were.)'}]}], turnComplete: true}})) }
+        else if (!resumed) ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: walkedIn ? '(Kamal just walked into the Den. He has not looked at a screen or pressed anything. Greet him by name in one short warm line, then tell him the one thing that matters most right now and start on it.)' : '(Kamal just picked up. Greet him in one short line, then lay out the plan for this call and start on the first item.)'}]}], turnComplete: true}}));
         clearInterval(timer); timer = setInterval(updates, 1000);
         if (!polling) fetch('/api/one?after=999999999&d=0').then(r => r.json()).then(r => { cursor = r.stream?.at(-1)?.id || (typeof last !== 'undefined' ? last : 0); pollClaude() }).catch(() => pollClaude());
         return;
@@ -225,12 +227,17 @@ ${ctx || '(not loaded)'}`;
     ws.onclose = e => { if (ws !== mine) return;
       // Gemini's quota is used up: say so plainly instead of dropping the call silently
       if (/quota|credits/i.test(e.reason || '')) { endCall(true); setTimeout(() => say(/credits/i.test(e.reason) ? "Gemini's prepaid credits for the voice ran out, so I can't take calls until they're topped up in AI Studio." : "Gemini's voice quota is used up for today, so I can't take calls. It comes back after 1:30 PM.", 15000), 600); return }
-      handle ? reconnect() : endCall(true) };
+      if (/not found|expired/i.test(e.reason || '')) handle = null;  // the old session is gone: start a fresh one
+      reconnect() };
     ws.onerror = () => {};
   }
   // the server ends a session every few minutes; pick it up again where it was, on a fresh one-use token
+  // Google drops sessions now and then ("high demand"); pick up where it was, or on a fresh session if the old one is gone
+  let tries = 0, carryOn = false;
   async function reconnect() {
-    const old = ws; if (!old || !handle) return endCall(true);
+    const old = ws; if (!old || ++tries > 5) return endCall(true);
+    if (!handle) carryOn = true;
+    await new Promise(r => setTimeout(r, 1500 * tries));
     const r = await (await fetch('/api/one/voice', {method: 'POST'})).json().catch(() => ({}));
     if (!r.token) return endCall(true);
     ws = null; try { old.onclose = null; old.close() } catch {}
