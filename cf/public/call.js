@@ -224,7 +224,7 @@ ${ctx || '(not loaded)'}`;
     const mine = ws;
     ws.onclose = e => { if (ws !== mine) return;
       // Gemini's quota is used up: say so plainly instead of dropping the call silently
-      if (/quota/i.test(e.reason || '')) { endCall(true); setTimeout(() => say("Gemini's voice quota is used up for today, so I can't take calls. It comes back after 1:30 PM.", 15000), 600); return }
+      if (/quota|credits/i.test(e.reason || '')) { endCall(true); setTimeout(() => say(/credits/i.test(e.reason) ? "Gemini's prepaid credits for the voice ran out, so I can't take calls until they're topped up in AI Studio." : "Gemini's voice quota is used up for today, so I can't take calls. It comes back after 1:30 PM.", 15000), 600); return }
       handle ? reconnect() : endCall(true) };
     ws.onerror = () => {};
   }
