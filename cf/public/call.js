@@ -151,6 +151,16 @@ ${ctx || '(not loaded)'}`;
     ws?.send(JSON.stringify({toolResponse: {functionResponses: [{id: fc.id, name: fc.name, response}]}}));
   }
 
+  // the Den: the canvas runs on the office monitors and starts talking the moment his phone joins the office network
+  let walkedIn = false, seenArrival = 0;
+  if (/[?&]den\b/.test(location.search)) setInterval(async () => {
+    const p = await fetch('/api/one/notes').then(r => r.json()).then(r => r.notes?.presence).catch(() => null);
+    if (!p || p.at <= seenArrival) return;
+    const first = !seenArrival; seenArrival = p.at;
+    if (first && Date.now() - p.at > 120000) return;  // an old arrival from before this page opened
+    if (p.state === 'arrived' && !ws) { walkedIn = true; startCall() }
+    if (p.state === 'left' && ws) endCall();
+  }, 4000);
   async function startCall() {
     if (ws) return;
     say('Calling…'); $('me').classList.add('ringing');
@@ -193,7 +203,7 @@ ${ctx || '(not loaded)'}`;
         if (!node.port.onmessage) node.port.onmessage = e => { if (ws?.readyState !== 1) return; const f = e.data, pcm = new Uint8Array(f.length * 2), v = new DataView(pcm.buffer);
           for (let i = 0; i < f.length; i++) v.setInt16(i * 2, Math.max(-1, Math.min(1, f[i])) * 32767 | 0, true);
           ws.send(JSON.stringify({realtimeInput: {audio: {mimeType: 'audio/pcm;rate=16000', data: b64(pcm)}}})) };
-        if (!resumed) ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: '(Kamal just picked up. Greet him in one short line, then lay out the plan for this call and start on the first item.)'}]}], turnComplete: true}}));
+        if (!resumed) ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: walkedIn ? '(Kamal just walked into the Den. He has not looked at a screen or pressed anything. Greet him by name in one short warm line, then tell him the one thing that matters most right now and start on it.)' : '(Kamal just picked up. Greet him in one short line, then lay out the plan for this call and start on the first item.)'}]}], turnComplete: true}}));
         clearInterval(timer); timer = setInterval(updates, 1000);
         if (!polling) fetch('/api/one?after=999999999&d=0').then(r => r.json()).then(r => { cursor = r.stream?.at(-1)?.id || (typeof last !== 'undefined' ? last : 0); pollClaude() }).catch(() => pollClaude());
         return;
@@ -279,6 +289,7 @@ ${ctx || '(not loaded)'}`;
   }
 
   function endCall(dropped) {
+    walkedIn = false;
     if (!ws && !mic) return;
     const w = ws; ws = null; handle = null; clearInterval(timer); clearTimeout(polling); polling = null; fromClaude = [];
     post('/api/one/voice-turn', {text: '(Kamal hung up. Keep any background work going; tell him next time.)'});

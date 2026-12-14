@@ -195,7 +195,7 @@ const $ = id => document.getElementById(id);
 const MOCK = /mock/.test(location.hash);
 const KEY = (() => {
   const m = location.hash.match(/key=([\w-]+)/);
-  try { if (m) { localStorage.setItem('unwall-key', m[1]); history.replaceState(null, '', location.pathname) } return localStorage.getItem('unwall-key') || '' } catch { return m?.[1] || '' }
+  try { if (m) { localStorage.setItem('unwall-key', m[1]); history.replaceState(null, '', location.pathname + location.search) } return localStorage.getItem('unwall-key') || '' } catch { return m?.[1] || '' }
 })();
 const rawFetch = window.fetch.bind(window);
 window.fetch = MOCK ? mockFetch : (u, o = {}) => rawFetch(u, {...o, headers: {...(o.headers || {}), authorization: `Bearer ${KEY}`}}).then(r => {
@@ -750,6 +750,6 @@ poll();
 </script>
 <script src="/vis.js"></script>
 <script src="/ring.js"></script>
-<script src="/brain-call.js"></script>
+<script src="/call.js"></script>
 </body>
 </html>
