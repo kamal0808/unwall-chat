@@ -1,9 +1,9 @@
 // A real call with Gemini through a simulated loudspeaker: what the page plays comes back into its mic 250 ms late, and a
 // scripted person talks. Nothing reaches Claude or the call records: those requests are answered here.
 // Usage, on the mini: UNWALL_KEY in the env, PAGES=<folder of cf/public to test instead of the live one>, EXE=<chrome-headless-shell>,
-//   node live-call-test.cjs   (needs clips/*.wav: story, cut, brain, work)
+//   node live-call-test.cjs   (needs clips/*.wav: story, cut, brain, work; with SCRIPT=decide: gostock, many, unwall, perfect)
 const {chromium} = require(process.env.PLAYWRIGHT || '/Users/kamal/dev/ideato-local/node_modules/playwright'); const fs = require('fs'), path = require('path');
-const LIVE = 'https://unwall.kamalkhatwani69.workers.dev', B = process.env.PAGES ? 'http://127.0.0.1:8897' : LIVE, T = {'.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 'text/html'};
+const LINES = ['gostock', 'many', 'unwall', 'perfect'], LIVE = 'https://unwall.kamalkhatwani69.workers.dev', B = process.env.PAGES ? 'http://127.0.0.1:8897' : LIVE, T = {'.js': 'text/javascript', '.wasm': 'application/wasm', '.html': 'text/html'};
 // the pages under test come from the folder, everything else from the live box
 if (process.env.PAGES) require('http').createServer(async (q, r) => { const n = new URL(q.url, B).pathname, f = path.join(process.env.PAGES, n === '/canvas' ? 'canvas.html' : n);
   if (!n.startsWith('/api/') && fs.existsSync(f)) return r.writeHead(200, {'content-type': T[path.extname(f)] || 'application/octet-stream'}).end(fs.readFileSync(f));
@@ -32,6 +32,7 @@ if (process.env.PAGES) require('http').createServer(async (q, r) => { const n = 
       if (c.turnComplete || c.interrupted) { if (heard.trim()) log('   heard:', heard.trim()); if (spoke.trim()) { log('   UNWALL:', spoke.trim()); said.push(spoke.trim()) } heard = spoke = '' } }) });
   await p.addInitScript(({key, clips}) => {
     localStorage.setItem('unwall-key', key);
+    const WS = window.WebSocket; window.WebSocket = class extends WS { constructor(...a) { super(...a); if (/googleapis/.test(a[0])) this.addEventListener('close', e => console.error('Gemini closed', e.code, e.reason)) } };
     const AC = window.AudioContext; window.AudioContext = class extends AC { constructor(...a) { super(...a); window.__c = this } };
     const con = AudioNode.prototype.connect;
     // keep what the page sends on from the mic, to hear any of its own voice left in it
@@ -44,10 +45,19 @@ if (process.env.PAGES) require('http').createServer(async (q, r) => { const n = 
       if (window.__node && to === __node) con.call(this, __rec, 0, r[1] || 0); return con.call(this, to, ...r) };
     navigator.mediaDevices.getUserMedia = async () => room(window.__c).__mic.stream;
     window.__say = async k => { const c = window.__c, s = atob(clips[k]), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); const src = c.createBufferSource(); src.buffer = await c.decodeAudioData(u.buffer); con.call(src, room(c).__mic); src.start(); return src.buffer.duration };
-  }, {key: process.env.UNWALL_KEY, clips: Object.fromEntries(['story', 'cut', 'brain', 'work'].map(k => [k, fs.readFileSync(`clips/${k}.wav`).toString('base64')]))});
+  }, {key: process.env.UNWALL_KEY, clips: Object.fromEntries((process.env.SCRIPT === 'decide' ? LINES : ['story', 'cut', 'brain', 'work']).map(k => [k, fs.readFileSync(`clips/${k}.wav`).toString('base64')]))});
   const says = async (k, cuts) => { expect = true; cutAt = cuts ? at() : 0; log(`HE SAYS (${k})`); const d = await p.evaluate(k => __say(k), k); await p.waitForTimeout(d * 1000 + 1500); expect = false };
   await p.goto(B + '/canvas'); await p.waitForTimeout(6000);
+  // BRIEF=<json of sorted chats>: use these instead of the box's own brief
+  if (process.env.BRIEF) await p.evaluate(b => { const real = window.chatNote; window.chatNote = id => id === 'brief' ? {chats: b, three: ''} : real(id) }, JSON.parse(fs.readFileSync(process.env.BRIEF)));
   log('CALL'); await p.evaluate(() => startCall()); await p.waitForTimeout(16000);
+  // SCRIPT=decide: Kamal's own lines from the call of 16 Dec, where it kept handing the question back
+  if (process.env.SCRIPT === 'decide') {
+    for (const k of LINES) { await says(k); await p.waitForTimeout(22000) }
+    const asks = said.flatMap(t => t.match(/[^.!?]*\?/g) || []), back = asks.filter(q => /(what|which|where|how) (would|do|should|else)[^?]*(you|we|I) (like|want|prefer|focus|start|tackle|address|look|next)|focus on|look at next|shall we|should we (move|start|go|look|talk)|want me to (look|check|find|guide|tell|go)|would you (like|prefer)|highest priority|let me know/i.test(q));
+    console.log(`${said.length} turns, ${asks.length} questions:`, asks, 'HANDED BACK TO HIM:', back, 'started by itself:', work.filter(w => /decided this by itself/.test(w.text)).length);
+    await p.evaluate(() => endCall()); await br.close(); process.exit(back.length ? 1 : 0);
+  }
   await says('story'); await p.waitForTimeout(13000); await says('cut', true); await p.waitForTimeout(8000);
   await says('brain'); await p.waitForTimeout(16000);
   await says('work'); await p.waitForTimeout(36000);
