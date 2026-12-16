@@ -1,0 +1,112 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Voice straight to the brain</title>
+<style>
+:root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif }
+body { max-width: 640px; margin: 0 auto; padding: 32px 16px }
+button { font: inherit; font-weight: 600; padding: 12px 24px; border-radius: 999px; border: 0; background: #1f6f4a; color: #fff; cursor: pointer }
+button.on { background: #a33030 }
+#state { margin: 12px 0 24px; opacity: .75 }
+#log p { margin: 8px 0 } #log .look { font-size: 14px; opacity: .7 }
+</style>
+<h1>Voice straight to the brain</h1>
+<p>No chat history. Each turn it gets the last few lines, and has to look up the rest. It can talk and remember, but can't do any work yet.</p>
+<button id="b">Call</button><div id="state" role="status"></div><div id="log"></div>
+<script type="module">
+const $ = id => document.getElementById(id), state = t => $('state').textContent = t;
+const log = (t, c = '') => { const p = document.createElement('p'); p.textContent = t; p.className = c; $('log').append(p); p.scrollIntoView({block: 'end'}) };
+const api = (p, b) => fetch(p, b === undefined ? {} : {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)}).then(r => r.json());
+const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s) };
+
+const rules = lines => `You are Unwall, Kamal's right hand, on a relaxed voice call with him. Talk like a close friend who knows his work: warm, short, plain English, one thought at a time. Answer first. Push back when he's wrong.
+
+Your memory
+- You keep nothing in your head between turns. All you have is the last few lines below and your brain, which holds every earlier call and TOPC's notes.
+- If he mentions, asks about or leans on anything that isn't in the lines below, call search_brain before you answer, with a few key words. If it finds nothing, try once more with other words. Never say you remember, or that you don't know, without searching.
+- Never invent a fact, a name, a number or something he said. If the brain doesn't have it, say so plainly.
+- Don't talk about searching; just carry on like someone who remembers.
+
+You can only talk and remember on this call. If he asks for something to be done, say you've noted it and that nobody is working on it yet.
+Junk words or other languages are mic noise: ignore them. Never read ids, links or file names out loud.
+It is ${new Date().toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', dateStyle: 'full', timeStyle: 'short'})} in India.
+
+The last few lines, oldest first:
+${lines || '(this is the first call)'}`;
+const tools = [{functionDeclarations: [{name: 'search_brain', description: 'Look up anything said on earlier calls, or what TOPC knows or decided.', parameters: {type: 'OBJECT', properties: {query: {type: 'STRING', description: 'a few key words'}}, required: ['query']}}]}];
+
+let on = false, ws = null, ready = false, ctx, mic, head = 0, playing = [], frames = [], heard = '', spoke = '', cut = false, fails = 0, saving = Promise.resolve();
+const stop = () => { playing.forEach(s => s.stop()); playing = []; head = 0 };
+function play(data, rate) {
+  const s = atob(data), n = s.length >> 1, buf = ctx.createBuffer(1, n, rate), ch = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) ch[i] = ((s.charCodeAt(i * 2) | s.charCodeAt(i * 2 + 1) << 8) << 16 >> 16) / 32768;
+  const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+  head = Math.max(head, ctx.currentTime + .05); src.start(head); head += buf.duration; playing.push(src);
+  src.onended = () => { playing = playing.filter(x => x !== src) };
+}
+const sendFrame = f => ws.send(JSON.stringify({realtimeInput: {audio: {mimeType: 'audio/pcm;rate=16000', data: f.data}}}));
+
+// a brand new session for every turn: this is what makes it forget
+async function fresh(greet) {
+  const old = ws; ready = false; ws = null; if (old) { old.onclose = null; old.close() }
+  const from = Date.now() - 600;  // what he began saying while the last session closed is played into the new one
+  await saving;
+  const [t, {lines, error}] = await Promise.all([api('/token', {}), api('/lines')]).catch(() => [{}, {}]);
+  if (!on) return;
+  if (!t.token || error) return retry(greet, t.error || error);
+  const me = ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=' + encodeURIComponent(t.token));
+  me.onopen = () => me.send(JSON.stringify({setup: {model: 'models/' + t.model, generationConfig: {responseModalities: ['AUDIO'], speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Aoede'}}}},
+    systemInstruction: {parts: [{text: rules(lines)}]}, tools, inputAudioTranscription: {}, outputAudioTranscription: {}}}));
+  me.onclose = e => { if (me === ws && on) { ready = false; retry(greet, e.reason) } };
+  me.onmessage = async ev => {
+    const m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text());
+    if (me !== ws) return;
+    if (m.setupComplete) {
+      ready = true; fails = 0; state('Listening');
+      if (greet) me.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: lines ? '(Kamal just called back. Greet him in one short line that picks up where the last lines left off.)' : '(Kamal just called for the first time. Say hi in one short line.)'}]}], turnComplete: true}}));
+      frames.filter(f => f.at >= from).forEach(sendFrame); frames = []; return;
+    }
+    for (const c of m.toolCall?.functionCalls || []) {
+      const q = c.args?.query || '', r = await api('/search?q=' + encodeURIComponent(q)).catch(() => ({error: 'the brain did not answer'}));
+      log(`looked up "${q}"${r.ms ? ` in ${(r.ms / 1000).toFixed(1)} s` : ': failed'}`, 'look');
+      if (me === ws) me.send(JSON.stringify({toolResponse: {functionResponses: [{id: c.id, name: c.name, response: r.error ? {error: r.error} : {found: r.found}}]}}));
+    }
+    const s = m.serverContent; if (!s) return;
+    if (s.interrupted) { stop(); cut = true }
+    for (const p of s.modelTurn?.parts || []) if (p.inlineData) play(p.inlineData.data, +(p.inlineData.mimeType.match(/rate=(\d+)/)?.[1] || 24000));
+    if (s.inputTranscription?.text) { if (spoke) turn(); heard += s.inputTranscription.text }
+    if (s.outputTranscription?.text) spoke += s.outputTranscription.text;
+    if (s.turnComplete) {
+      const said = !!spoke, wasCut = cut; cut = false; turn();
+      if (said && !wasCut && !heard) fresh();  // cut off means he is mid-sentence: let this session hear him out
+    }
+  };
+}
+function turn() {
+  const x = {kamal: heard.trim(), unwall: spoke.trim()}; heard = spoke = '';
+  if (!x.kamal && !x.unwall) return;
+  if (x.kamal) log('You: ' + x.kamal); if (x.unwall) log('Unwall: ' + x.unwall);
+  saving = saving.then(() => api('/save', x)).then(r => { if (r.error) throw Error(r.error) }).catch(() => log("That didn't reach the brain, so it won't be remembered.", 'look'));
+}
+function retry(greet, why) {
+  if (/quota|credits/i.test(why || '')) { hangUp(); return state("Gemini's voice credit ran out.") }
+  if (++fails > 4) { hangUp(); return state('The line dropped' + (why ? `: ${why}` : '') + '. Tap Call to try again.') }
+  state('Reconnecting…'); setTimeout(() => on && fresh(greet), 800 * fails);
+}
+async function call() {
+  on = true; $('b').textContent = 'Hang up'; $('b').className = 'on'; state('Calling…');
+  try {
+    ctx = new AudioContext({sampleRate: 48000});
+    mic = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+    // 48 kHz mic to 16 kHz, 40 ms at a time
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([`registerProcessor('m', class extends AudioWorkletProcessor { constructor() { super(); this.o = new Int16Array(640); this.n = 0; this.s = 0; this.k = 0 }
+      process([[x]]) { if (x) for (const v of x) { this.s += v; if (++this.k === 3) { this.o[this.n++] = Math.max(-1, Math.min(1, this.s / 3)) * 32767; this.s = this.k = 0; if (this.n === 640) { this.port.postMessage(this.o.slice()); this.n = 0 } } } return true } })`], {type: 'text/javascript'})));
+    const node = new AudioWorkletNode(ctx, 'm'); ctx.createMediaStreamSource(mic).connect(node);
+    node.port.onmessage = e => { const f = {at: Date.now(), data: b64(new Uint8Array(e.data.buffer))}; if (ready && ws?.readyState === 1) sendFrame(f); frames.push(f); while (frames.length > 250) frames.shift() };
+  } catch (e) { hangUp(); return state('I need the microphone for a call.') }
+  fails = 0; fresh(true);
+}
+function hangUp() {
+  if (!on) return; on = false; turn(); stop();
+  const w = ws; ws = null; ready = false; w?.close(); mic?.getTracks().forEach(t => t.stop()); ctx?.close(); frames = [];
+  $('b').textContent = 'Call'; $('b').className = ''; state('Hung up. Call back and see if it carries on.');
+}
+$('b').onclick = () => on ? hangUp() : call();
+</script></html>
