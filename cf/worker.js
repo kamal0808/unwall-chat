@@ -232,8 +232,23 @@ export class Box extends DurableObject {
       for (const [i, d] of imgs.entries()) await this.ctx.storage.put(`img:${you.id}:${i}`, d);
       s.inbox.push({type: 'message', re: you.id, text: text.trim(), quote: quote || null, revive: revive?.cli ? revive : null, images: imgs.length, cross: ['allow', 'deny'].includes(cross) ? cross : null, desktop: desk});
       await this.save(); this.wake();
-      return json({ok: true}, 202);
+      return json({ok: true, id: you.id}, 202);
     }
+    // a call looks something up in TOPC's brain: voice/brain.py on the mini holds a request open and answers it
+    if (p === '/api/one/brain' && req.method === 'GET') {
+      const q = (url.searchParams.get('q') || '').trim().slice(0, 300), re = crypto.randomUUID();
+      if (!q) return json({error: 'no query'}, 400);
+      const asked = this.asked ||= {};
+      const text = await new Promise(r => { asked[re] = {q, r}; this.brainWaits?.(); setTimeout(() => r(null), 10000) });
+      delete asked[re];
+      return text === null ? json({error: "the brain didn't answer; use ask_claude"}) : json({found: text});
+    }
+    if (p === '/api/relay/brain-next' && req.method === 'POST') {
+      const fresh = () => Object.entries(this.asked || {}).filter(([, j]) => !j.given);
+      if (!fresh().length) await new Promise(r => { this.brainWaits = r; setTimeout(r, 25000) });
+      return json({jobs: fresh().map(([re, j]) => { j.given = true; return {re, q: j.q} })});
+    }
+    if (p === '/api/relay/brain' && req.method === 'POST') { const {re, text} = await body(); this.asked?.[re]?.r(String(text || '')); return json({ok: true}) }
     // a spoken turn on a call: it goes straight to the Claude brain on the Air as Kamal's own message
     if (p === '/api/one/voice-turn' && req.method === 'POST') {
       const {text, fresh} = await body();
