@@ -1,29 +1,110 @@
+diff --git a/web/src/realtime/microphone-audio-worklet-processor.js b/web/src/realtime/microphone-audio-worklet-processor.js
+index 8998e45..48a08ea 100644
+--- a/web/src/realtime/microphone-audio-worklet-processor.js
++++ b/web/src/realtime/microphone-audio-worklet-processor.js
+@@ -6,10 +6,12 @@ class MicrophoneAudioWorkletProcessor extends AudioWorkletProcessor {
+     const input = inputs[0]?.[0]
+     if (input?.length) {
+       const samples = new Float32Array(input)
++      const played = new Float32Array(inputs[1]?.[0] || input.length)
+       this.port.postMessage({
+         type: 'samples',
+         samples: samples.buffer,
+-      }, [samples.buffer])
++        played: played.buffer,
++      }, [samples.buffer, played.buffer])
+     }
+ 
+     // Keep the graph alive without routing microphone audio back to speakers.
+diff --git a/web/src/realtime/microphone-audio-worklet.js b/web/src/realtime/microphone-audio-worklet.js
+index a0023c2..efd0e29 100644
+--- a/web/src/realtime/microphone-audio-worklet.js
++++ b/web/src/realtime/microphone-audio-worklet.js
+@@ -45,7 +45,7 @@ export async function createMicrophoneAudioWorkletNode({
+ 
+   await modulePromise(context, moduleUrl)
+   const node = new nodeConstructor(context, MICROPHONE_AUDIO_WORKLET_PROCESSOR_NAME, {
+-    numberOfInputs: 1,
++    numberOfInputs: 2,
+     numberOfOutputs: 1,
+     outputChannelCount: [1],
+   })
+@@ -53,7 +53,7 @@ export async function createMicrophoneAudioWorkletNode({
+   const handleMessage = event => {
+     if (closed || event?.data?.type !== 'samples') return
+     const samples = toSamples(event.data.samples)
+-    if (samples?.length) onSamples(samples)
++    if (samples?.length) onSamples(samples, toSamples(event.data.played))
+   }
+   node.port.addEventListener?.('message', handleMessage)
+   if (!node.port.addEventListener) node.port.onmessage = handleMessage
 diff --git a/web/src/realtime/useRealtimeVoice.js b/web/src/realtime/useRealtimeVoice.js
-index b44c1cf..2c78d17 100644
+index b44c1cf..c1e2ece 100644
 --- a/web/src/realtime/useRealtimeVoice.js
 +++ b/web/src/realtime/useRealtimeVoice.js
 @@ -1,3 +1,4 @@
-+import { createEchoGate } from './echo-gate.js'
++import { createEchoCanceller, playedVoice } from './echo-canceller.js'
  import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
  import { ClientEventState } from './client-event-state.js'
  import {
-@@ -983,6 +984,7 @@ export default function useRealtimeVoice({
+@@ -340,7 +341,7 @@ export default function useRealtimeVoice({
+       return false
+     }
+     if (!audioRef.current || audioRef.current.state === 'closed') {
+-      audioRef.current = new AudioContext()
++      audioRef.current = new AudioContext({ sampleRate: 48_000 })
+       playbackDiagnosticsRef.current.setContext(audioRef.current)
+     }
+     audioRef.current.resume().catch(reason => {
+@@ -573,6 +574,7 @@ export default function useRealtimeVoice({
+       source = context.createBufferSource()
+       source.buffer = buffer
+       source.connect(context.destination)
++      source.connect(playedVoice(context))
+       // Remote playback has already accumulated real PCM in its jitter queue.
+       // This small Web Audio lead is only for stable source scheduling.
+       const leadSeconds = audioSchedulingLeadSeconds()
+@@ -979,8 +981,9 @@ export default function useRealtimeVoice({
+         if (!context) throw unsupportedInput(t('无法初始化实时语音播放'))
+         if (context.state === 'suspended') await context.resume()
+         const media = await navigator.mediaDevices.getUserMedia({
+-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
++          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
          })
++        let echoCanceller
          const wakeWordResampler = createStreamingResampler()
          const inputResampler = createStreamingResampler()
-+        const echoGate = createEchoGate()
          let inputResamplerSocket = null
-         let inputAudioSender = null
-         let source
-@@ -1026,8 +1028,10 @@ export default function useRealtimeVoice({
-                   getBufferedAmount: () => socket.bufferedAmount,
-                 })
-               }
-+              const gated = echoGate.process(samples, context.sampleRate, playbackRef.current.cursor > context.currentTime - (context.outputLatency || 0))
-+              if (!gated.length) return
-               const audio = inputResampler.process(
--                samples,
-+                gated,
-                 context.sampleRate,
-                 inputSampleRate.current,
-               )
+@@ -991,11 +994,13 @@ export default function useRealtimeVoice({
+         let captureClosed = false
+         try {
+           source = context.createMediaStreamSource(media)
++          echoCanceller = await createEchoCanceller(context.sampleRate)
+           const worklet = await createMicrophoneAudioWorkletNode({
+             context,
+             moduleUrl: microphoneAudioWorkletProcessorUrl,
+-            onSamples: rawSamples => {
++            onSamples: (micSamples, played) => {
+               if (captureClosed) return
++              const rawSamples = echoCanceller.cancel(micSamples, played)
+               const samples = microphoneSamplesDuringManualInput(
+                 rawSamples,
+                 manualInputPendingRef.current,
+@@ -1041,7 +1046,8 @@ export default function useRealtimeVoice({
+           })
+           processor = worklet.node
+           closeProcessor = worklet.close
+-          source.connect(processor)
++          source.connect(processor, 0, 0)
++          playedVoice(context).connect(processor, 0, 1)
+           processor.connect(context.destination)
+           return {
+             media,
+@@ -1055,6 +1061,7 @@ export default function useRealtimeVoice({
+               inputAudioSender?.reset()
+               inputAudioSender = null
+               closeProcessor()
++              echoCanceller.destroy()
+               source?.disconnect()
+             },
+           }
