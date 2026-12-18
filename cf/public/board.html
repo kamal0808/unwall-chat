@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#c96442">
+<link rel="icon" href="/icon.svg">
+<title>Unwall Board</title>
+<style>
+:root { --bg: #f6f4ee; --ink: #1f1e1b; --muted: #6f6b62; --line: #d9d4c6; --card: #fffdf8; --accent: #c96442; --ok: #3f7d4e; --warn: #b7791f; --bad: #c0392b; }
+@media (prefers-color-scheme: dark) { :root { --bg: #1f1e1c; --ink: #ece9e1; --muted: #a39e93; --line: #3d3b35; --card: #262522; --ok: #6fbf80; --warn: #e0b04a; --bad: #e06b5b; } }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, sans-serif; overflow: hidden; }
+#app { position: fixed; inset: 0; }
+.excalidraw .App-menu_top .Stack_vertical:first-child { visibility: visible; }
+/* the voice: always on screen, bottom left, over the board */
+#voicebox { position: fixed; left: max(16px, env(safe-area-inset-left, 0px)); bottom: 16px; z-index: 10; display: flex; align-items: flex-end; gap: 14px; pointer-events: none; max-width: min(760px, calc(100vw - 32px)); }
+#voicebox > * { pointer-events: auto; }
+#me { width: 104px; height: 104px; flex: none; border: 0; padding: 0; background: none; cursor: pointer; border-radius: 50%; }
+#me svg { width: 100%; height: 100%; overflow: visible; animation: bob 3.2s ease-in-out infinite; }
+#me .body { fill: var(--accent); }
+#me .mouth { fill: none; stroke: #2a1a14; stroke-width: 3; stroke-linecap: round; transform-box: fill-box; transform-origin: center; }
+#me.talking .mouth { animation: talk .26s ease-in-out infinite alternate; }
+#me.listening svg { animation: none; transform: scale(1.06); }
+#me.waiting, #me.ringing { animation: callme 1.8s ease-in-out infinite; }
+body.oncall #me { box-shadow: 0 0 0 4px var(--ok); animation: none; }
+@keyframes bob { 50% { transform: translateY(-4px); } }
+@keyframes talk { to { transform: scaleY(2.6); } }
+@keyframes callme { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } 50% { box-shadow: 0 0 0 18px transparent; } }
+#says { background: var(--card); border: 1px solid var(--line); border-radius: 16px 16px 16px 4px; padding: 12px 16px; box-shadow: 0 8px 30px rgb(0 0 0 / .15); font: 400 18px/1.45 Georgia, serif; max-height: 40vh; overflow: auto; }
+#says:empty { display: none; }
+#says .hint { font: 13px system-ui, sans-serif; color: var(--muted); }
+#says .you { display: block; font: 14px system-ui, sans-serif; color: var(--muted); margin-top: 6px; }
+.btn { font: inherit; font-size: 14px; min-height: 40px; padding: 8px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+#hangup { position: fixed; right: 16px; bottom: 16px; z-index: 10; background: var(--bad); border-color: var(--bad); color: #fff; display: none; }
+body.oncall #hangup { display: inline-flex; }
+#type { position: fixed; right: 16px; bottom: 16px; z-index: 10; display: flex; gap: 8px; width: min(520px, calc(100vw - 32px)); }
+body.oncall #type { display: none; }
+#type input { flex: 1; font: inherit; font-size: 15px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); min-height: 40px; }
+#locked { position: fixed; inset: 0; display: grid; place-items: center; z-index: 30; background: var(--bg); }
+#zoomimg { position: fixed; inset: 0; z-index: 20; background: rgb(0 0 0 / .8); display: grid; place-items: center; padding: 24px; cursor: zoom-out; }
+#zoomimg img { max-width: 100%; max-height: 100%; border-radius: 12px; }
+@media (prefers-reduced-motion: reduce) { #me svg, #me.talking .mouth, #me.waiting { animation: none; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="voicebox">
+  <button id="me" aria-label="Call Unwall: tap to talk, tap again to hang up">
+    <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="body" cx="60" cy="60" r="50"/><circle cx="44" cy="54" r="11" fill="#fff"/><circle cx="76" cy="54" r="11" fill="#fff"/><circle cx="46" cy="55" r="5" fill="#2a1a14"/><circle cx="78" cy="55" r="5" fill="#2a1a14"/><path class="mouth" d="M50 80q10 8 20 0"/></svg>
+  </button>
+  <div id="says" role="status" aria-live="polite"></div>
+</div>
+<form id="type" aria-label="Type to Unwall"><input id="typeIn" placeholder="Type to Unwall, or tap the face to talk" aria-label="Message"><button class="btn primary">Send</button></form>
+<button id="hangup" class="btn">End call</button>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@excalidraw/excalidraw@0.17.6/dist/excalidraw.production.min.js"></script>
+<script src="/board.js"></script>
+<script src="/ring.js"></script>
+<script src="/call.js"></script>
+</body>
+</html>

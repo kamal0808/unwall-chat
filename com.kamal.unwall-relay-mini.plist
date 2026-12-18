@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- A second relay for the backup box on the mini, used when Cloudflare is slow (unwall-tasks#60). -->
+<dict>
+  <key>Label</key><string>com.kamal.unwall-relay-mini</string>
+  <key>ProgramArguments</key>
+  <array><string>/usr/bin/python3</string><string>-u</string><string>/Users/kamal/.local/bin/unwall-air-relay.py</string></array>
+  <key>EnvironmentVariables</key><dict><key>UNWALL_BOX</key><string>https://kamals-mac-mini.tailb430c8.ts.net:8445</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ExitTimeOut</key><integer>1800</integer>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>StandardOutPath</key><string>/Users/kamal/Library/Logs/unwall-relay-mini.log</string>
+  <key>StandardErrorPath</key><string>/Users/kamal/Library/Logs/unwall-relay-mini.log</string>
+</dict>
+</plist>

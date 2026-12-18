@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unwall Screen</title>
+<link rel="icon" href="/icon.svg">
+<style>
+:root { --bg: #f6f4ee; --ink: #1f1e1b; --muted: #6f6b62; --line: #d9d4c6; --card: #fffdf8; --accent: #c96442; --bubble: #efe9dc; }
+@media (prefers-color-scheme: dark) { :root { --bg: #1f1e1c; --ink: #ece9e1; --muted: #a39e93; --line: #3d3b35; --card: #262522; --bubble: #2f2d29; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, sans-serif; min-height: 100vh; }
+#wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(560px, 100%), 1fr)); gap: 20px; padding: 20px; }
+.p { background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--c, var(--accent)); border-radius: 18px; padding: 16px 18px; box-shadow: 0 18px 50px rgb(0 0 0 / .15); overflow: auto; max-height: 90vh; animation: in .5s cubic-bezier(.2,.8,.2,1) both; }
+.p:first-child { grid-column: 1 / -1; font-size: 19px; }
+.p img.shot, .p video { width: 100%; border-radius: 10px; }
+.p iframe.yt { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 10px; }
+.p .k { font: 600 12px system-ui; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.p .logos { display: flex; gap: 8px; margin-bottom: 8px; } .p .logos img { width: 36px; height: 36px; border-radius: 8px; background: #fff; padding: 3px; }
+.p a { color: var(--accent); } .p .lk { text-decoration: none; color: inherit; display: block; } .p .lk .im { height: 160px; border-radius: 10px; background: var(--bubble) center/cover; margin-bottom: 8px; }
+#empty { color: var(--muted); text-align: center; padding: 30vh 20px; font-size: 20px; }
+@keyframes in { from { opacity: 0; transform: translateY(14px) scale(.97); } }
+</style>
+</head>
+<body>
+<div id="wall"><div id="empty">Things from your Unwall call show up here. Drag this window to another screen.</div></div>
+<script src="/ui.js"></script>
+<script>
+// the newest panel goes on top, full width; up to 8 stay
+const wall = document.getElementById('wall'), ch = new BroadcastChannel('unwall-screen');
+ch.onmessage = ({data}) => {
+  if (data.clear) { wall.innerHTML = '<div id="empty">Call ended.</div>'; return }
+  document.getElementById('empty')?.remove();
+  const p = document.createElement('div'); p.className = 'p'; if (data.colour) p.style.setProperty('--c', data.colour);
+  p.innerHTML = data.html; wall.prepend(p);
+  [...wall.children].slice(8).forEach(x => x.remove());
+};
+</script>
+</body>
+</html>

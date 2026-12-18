@@ -1,0 +1,22 @@
+{
+  "name": "unwall-desktop",
+  "productName": "Unwall",
+  "version": "0.1.0",
+  "description": "Unwall desktop shell: the canvas plus live web panels",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    
+    "dist": "electron-builder --mac dir --arm64"
+  },
+  "devDependencies": {
+    "electron": "44.11.5",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "social.topc.unwall",
+    "productName": "Unwall",
+    "files": ["main.js", "preload.js", "coalesce.js", "package.json"],
+    "mac": { "target": "dir", "icon": "build/icon.icns", "category": "public.app-category.productivity", "identity": null, "extendInfo": { "NSMicrophoneUsageDescription": "Unwall uses the microphone for voice calls." } }
+  }
+}
