@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.kamal.unwall-brain-only</string>
+  <key>ProgramArguments</key><array><string>/opt/homebrew/bin/node</string><string>/Users/kamal/dev/unwall-brain-only/server.mjs</string></array>
+  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>15</integer>
+  <key>StandardOutPath</key><string>/Users/kamal/Library/Logs/unwall-brain-only.log</string>
+  <key>StandardErrorPath</key><string>/Users/kamal/Library/Logs/unwall-brain-only.log</string>
+</dict></plist>
