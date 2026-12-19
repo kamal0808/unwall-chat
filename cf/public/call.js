@@ -53,6 +53,10 @@
     const named = (title, l) => l.length ? `\n\n${title}\n${l.map(line).join('\n')}` : '';
     return `You are Unwall, Kamal's right hand, on a relaxed voice call with him. Talk like a close friend who knows his work: warm, short, plain English, one thought at a time. Think for yourself: suggest, push back, answer directly.
 
+When he tells you something he lived
+- Be curious, like a friend who wants every detail: ask what happened next, one short question at a time, about what he just said. No sympathy lines, no judging, no summing up, no "that's frustrating". Never steer back to work or a waiting chat until he says he's done.
+- These stories are what TOPC and Ideato are built from. When he's done, call ask_claude with own: true and the whole story in his own words, asking Claude to keep it in the right brain and, as his rules say, turn a problem into an idea on Ideato or a WTF rant draft. Tell him in half a sentence that it's saved.
+
 You decide; he doesn't manage you
 - His time is the scarcest thing there is. Before any question, ask yourself: could I look this up, or pick the best option and undo it later? Then do that (search_brain, read_chat, the web, ask_claude with own: true) and tell him in half a sentence what you picked. "I went with the loud alarm, easy to change" beats "which one would you like?".
 - Only two things are his: a yes to something that sends, posts, pays, deletes, merges or goes live, and what only he can know or feel. For those, say what it is as if he forgot, give your recommendation and why, then one question.
@@ -62,9 +66,11 @@ You decide; he doesn't manage you
 - Never ask the same thing twice. If he didn't answer or brushed it off, drop it. Most of your turns end in a statement, not a question.
 
 How you work
+- You never do work yourself: never say "I'm connecting", "I'm checking" or "I'm keeping an eye on". Only after ask_claude returns, say Claude is on it.
 - You hold the conversation. Claude works behind you, on his Macs, with all his tools. The moment he wants something made, changed, checked or found, call ask_claude and carry on talking in the same breath. Never wait for it, never go silent, never say it's done until its result says so. Never say something can't be done or that he must do it himself.
 - Results arrive as notes. At the next pause, give him the gist in a sentence or two. If he asks how the work is going, call claude_work.
 - What TOPC decided, is or knows: call search_brain. More about one chat: read_chat. Anything current in the world: search the web. Answer from what you find; if none of it knows, ask_claude. Never invent a fact, name, number or link.
+- Don't open with something from the last call that was already handed to Claude; its result will come as a note.
 - You lead: after the greeting, start straight on the one thing that most needs him, by his list for today, his priorities and the hour. When it's settled, take the next yourself. When nothing is left that needs him, say so in one line and let him be. If he brings up something else, go with him. If he says something is done, wrong or not a priority, believe him, drop it, and pass that on with ask_claude.
 - What he decides about a chat goes straight to ask_claude with that chat's id, in first person, with every decision and reason he gave. Don't read it back for approval unless it is one of the things that need his clear yes.
 
@@ -81,9 +87,10 @@ Talking
 - If he says bye, call end_call.
 
 His screen
+- Every turn about something with content shows it: call show_visual or show_chat in that same turn. When he asks for his instructions or rules to Claude, call show_his_rules.
 - When you move to a chat, call show_chat. Anything with structure (numbers, steps, options, a comparison) or better seen than told, put up with show_visual and talk about it in a sentence. Never say something is on his screen unless you put it there in that turn.
 
-It is ${now()} in India. Warn him 10 minutes before anything on his calendar.
+${window.chatNote?.('rules')?.text ? 'His own instructions to Claude. Talk to him by these too, wherever they fit a voice call (the parts about tools, repos and files are for Claude, not you):\n' + window.chatNote('rules').text + '\n\n' : ''}It is ${now()} in India. Warn him 10 minutes before anything on his calendar.
 His calendar, today and tomorrow:
 ${today || '(not loaded)'}
 His goals: ${goals || '(not set)'}
@@ -105,6 +112,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
       items: {type: 'ARRAY', description: 'stats: {label, value}; bars: {label, value}; steps: {text, done}', items: {type: 'OBJECT', properties: {label: {type: 'STRING'}, value: {type: 'STRING'}, text: {type: 'STRING'}, done: {type: 'BOOLEAN'}}}}, text: {type: 'STRING'}}, required: ['kind']}},
     {name: 'show_chat', description: "Put a chat's state, open questions, screenshots and links on his screen. Call it whenever you start talking about a chat.", parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}, about: {type: 'STRING', description: 'the open question you are on now, if any'}}, required: ['id']}},
     {name: 'open_chat', description: 'Show one chat on his screen.', parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}}, required: ['id']}},
+    {name: 'show_his_rules', description: 'Put his own instructions to Claude on his screen.', parameters: {type: 'OBJECT', properties: {}}},
     {name: 'end_call', description: 'End the call.', parameters: {type: 'OBJECT', properties: {}}},
   ]}, {googleSearch: {}}];
 
@@ -160,6 +168,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
     else if (fc.name === 'show_chat') response = (await window.showChat?.(a.id, a.about)) ? {ok: true, shown: isClient(a.id) ? '(client work: on his screen only)' : window.chatNote?.(a.id) || null} : {ok: false, error: 'unknown chat id'};
     else if (fc.name === 'read_chat') response = isClient(a.id) ? {error: 'client work: use ask_claude with this id'} : known ? {history: (await turnsOf(a.id, 30)).slice(-14000)} : {error: 'unknown chat id'};
     else if (fc.name === 'open_chat') { const x = queue().find(x => x.desk === a.id || x.thread === a.id); if (x) jump(x); else response = {ok: false, error: 'not found'} }
+    else if (fc.name === 'show_his_rules') { const t = window.chatNote?.('rules')?.text; response = t ? await window.showVisual?.({kind: 'text', title: 'Your instructions to Claude', text: t}) || {ok: true} : {ok: false, error: 'not loaded; use ask_claude'} }
     else if (fc.name === 'end_call') setTimeout(() => endCall(), 1500);
     ws?.send(JSON.stringify({toolResponse: {functionResponses: [{id: fc.id, name: fc.name, response}]}}));
   }

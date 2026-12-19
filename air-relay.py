@@ -543,14 +543,29 @@ def dictionary():
     return {"boost": lines("boost.txt")[:40], "words": lines("names.txt")[:300], "misheard": misheard}
 
 
+def his_rules():
+    """Kamal's own instructions to Claude, so the voice talks by the same rules."""
+    out = []
+    for f in (".claude/CLAUDE.md", ".claude/output-styles/kamal.md"):
+        try:
+            out.append(open(os.path.join(HOME, f)).read())
+        except OSError:
+            pass
+    return "\n\n".join(out)[:20000]
+
+
 def publish_desktop():
-    sent, hsent, dsent = None, {}, None
+    sent, hsent, dsent, rsent = None, {}, None, None
     while not HALT.is_set():
         try:
             d = dictionary()
             if d != dsent:
                 call("/api/relay/note", {"id": "dictionary", "note": d}, timeout=30)
                 dsent = d
+            rules = his_rules()
+            if rules != rsent:
+                call("/api/relay/note", {"id": "rules", "note": {"text": rules}}, timeout=30)
+                rsent = rules
             chats = desktop_chats()
             LAST_CHATS[:] = chats
             order, cfg = jumper_mod().jumper()  # Claude Jumper's project order, so the canvas picks the same next chat
