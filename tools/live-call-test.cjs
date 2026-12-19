@@ -21,7 +21,7 @@ if (process.env.PAGES) require('http').createServer(async (q, r) => { const n = 
     if (u.pathname === '/api/one' && reply && +u.searchParams.get('after') < reply.id) { const x = reply, res = await r.fetch(), j = await res.json(); log('<- CLAUDE RESULT'); j.stream = [...(j.stream || []), x]; return r.fulfill({json: j}) }
     if (u.pathname === '/api/one/brain') { const s = Date.now(), res = await r.fetch({timeout: 20000}).catch(() => null); log('brain:', u.searchParams.get('q'), res?.status(), `${Date.now() - s} ms`, (await res?.text() || '').slice(0, 160)); return res ? r.fulfill({response: res}) : r.abort() }
     return r.continue() });
-  p.on('websocket', ws => { if (!/googleapis/.test(ws.url())) return; log('Gemini connected');
+  p.on('websocket', ws => { if (!/googleapis|ts.net/.test(ws.url())) return; log('Gemini connected');
     ws.on('framesent', f => { const s = String(f.payload); if (/"toolResponse"/.test(s)) log('   answered tool', s.slice(0, 160)) });
     ws.on('framereceived', f => { let m; try { m = JSON.parse(f.payload.toString()) } catch { return }
       for (const c of m.toolCall?.functionCalls || []) { tools.push(c.name); log('   TOOL', c.name, JSON.stringify(c.args).slice(0, 200)) }
@@ -32,7 +32,7 @@ if (process.env.PAGES) require('http').createServer(async (q, r) => { const n = 
       if (c.turnComplete || c.interrupted) { if (heard.trim()) log('   heard:', heard.trim()); if (spoke.trim()) { log('   UNWALL:', spoke.trim()); said.push(spoke.trim()) } heard = spoke = '' } }) });
   await p.addInitScript(({key, clips}) => {
     localStorage.setItem('unwall-key', key);
-    const WS = window.WebSocket; window.WebSocket = class extends WS { constructor(...a) { super(...a); if (/googleapis/.test(a[0])) this.addEventListener('close', e => console.error('Gemini closed', e.code, e.reason)) } };
+    const WS = window.WebSocket; window.WebSocket = class extends WS { constructor(...a) { super(...a); if (/googleapis|ts.net/.test(a[0])) this.addEventListener('close', e => console.error('Gemini closed', e.code, e.reason)) } };
     const AC = window.AudioContext; window.AudioContext = class extends AC { constructor(...a) { super(...a); window.__c = this } };
     const con = AudioNode.prototype.connect;
     // keep what the page sends on from the mic, to hear any of its own voice left in it

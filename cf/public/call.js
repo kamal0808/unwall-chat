@@ -204,7 +204,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
         }),
       ]);
     } catch (e) { console.error(e); return off("Couldn't start the call. Reload the page and try again.") }
-    if (!r.token) return off(r.error === 'no voice key yet' ? 'Voice calls need a Gemini key on Unwall first.' : "Couldn't start the call. Try again.");
+    if (!r.token && !r.free) return off(r.error === 'no voice key yet' ? 'Voice calls need a Gemini key on Unwall first.' : "Couldn't start the call. Try again.");
     const changed = i => (deskById(i.id)?.active || threads[i.id]?.at || 0) > (done[i.id] || 0) || !done[i.id];
     const list = [...items().filter(changed), ...items().filter(i => !changed(i)).map(i => ({...i, what: '(already briefed on an earlier call; nothing new since) ' + i.what}))];
     told = new Set(list.map(i => i.id + '|' + verdict(i)?.say)); record = {at: Date.now(), sent: [], said: []}; timeNoted = Date.now(); watching = {}; jobs = [];
@@ -216,7 +216,9 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
 
   let handle = null, setupMsg = null, begin = null;
   function connect(r, sys) {
-    ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=' + encodeURIComponent(r.token));
+    // the free voice on the mini (voice/free-voice.py) first; Gemini only when the mini can't be reached
+    ws = new WebSocket(r.free || 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=' + encodeURIComponent(r.token));
+    let ready = false;
     const resumed = !!handle;
     if (sys) setupMsg = {
       model: 'models/' + r.model,
@@ -230,7 +232,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
     ws.onopen = () => ws.send(JSON.stringify({setup: {...setupMsg, sessionResumption: handle ? {handle} : {}}}));
     ws.onmessage = async ev => {
       const m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text());
-      if (m.setupComplete) {
+      if (m.setupComplete) { ready = true;
         $('me').classList.remove('ringing'); document.body.classList.add('oncall'); say('');
         if (!node.port.onmessage) node.port.onmessage = e => { if (ws?.readyState !== 1) return; const f = e.data; if (!sources.length && f.reduce((s, x) => s + x * x, 0) > 320 * 0.015 ** 2) voiceAt = Date.now(); const pcm = new Uint8Array(f.length * 2), v = new DataView(pcm.buffer);
           for (let i = 0; i < f.length; i++) v.setInt16(i * 2, Math.max(-1, Math.min(1, f[i])) * 32767 | 0, true);
@@ -257,6 +259,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
     };
     const mine = ws;
     ws.onclose = e => { if (ws !== mine) return;
+      if (!ready && r.free) { if (!r.token) return endCall(true); ws = null; return connect({...r, free: null}, sys) }
       // Gemini's quota is used up: say so plainly instead of dropping the call silently
       if (/quota|credits|spending cap/i.test(e.reason || '')) { endCall(true); setTimeout(() => say(/spending cap/i.test(e.reason) ? "The voice has hit its monthly spending cap at Google, so I can't take calls until you raise it in AI Studio (Spend) or the month ends." : /credits/i.test(e.reason) ? "Gemini's prepaid credits for the voice ran out, so I can't take calls until they're topped up in AI Studio." : "Gemini's voice quota is used up for today, so I can't take calls. It comes back after 1:30 PM.", 15000), 600); return }
       if (/not found|expired/i.test(e.reason || '')) handle = null;  // the old session is gone: start a fresh one
