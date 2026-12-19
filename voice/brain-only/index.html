@@ -8,7 +8,7 @@ button.on { background: #a33030 }
 #log p { margin: 8px 0 } #log .look { font-size: 14px; opacity: .7 }
 </style>
 <h1>Voice straight to the brain</h1>
-<p>No chat history. Each turn it gets the last few lines, and has to look up the rest. It can talk and remember, but can't do any work yet.</p>
+<p>No chat history. Each turn it gets a short summary of earlier calls and the last few lines, and looks up the rest in the brain. It can talk and remember, but can't do any work yet.</p>
 <button id="b">Call</button><div id="state" role="status"></div><div id="log"></div>
 <script type="module">
 const $ = id => document.getElementById(id), state = t => $('state').textContent = t;
@@ -16,17 +16,20 @@ const log = (t, c = '') => { const p = document.createElement('p'); p.textConten
 const api = (p, b) => fetch(p, b === undefined ? {} : {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)}).then(r => r.json());
 const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s) };
 
-const rules = lines => `You are Unwall, Kamal's right hand, on a relaxed voice call with him. Talk like a close friend who knows his work: warm, short, plain English, one thought at a time. Answer first. Push back when he's wrong.
+const rules = (summary, lines) => `You are Unwall, Kamal's right hand, on a relaxed voice call with him. Talk like a close friend who knows his work: warm, short, plain English, one thought at a time. Answer first. Push back when he's wrong.
 
 Your memory
-- You keep nothing in your head between turns. All you have is the last few lines below and your brain, which holds every earlier call and TOPC's notes.
-- If he mentions, asks about or leans on anything that isn't in the lines below, call search_brain before you answer, with a few key words. If it finds nothing, try once more with other words. Never say you remember, or that you don't know, without searching.
+- You keep nothing in your head between turns. You have your notes on earlier calls and the last few lines, both below, and your brain, which holds every word of every call and TOPC's notes.
+- Answer from your notes and the last lines when they have it. If he mentions, asks about or leans on anything that isn't there, or needs more detail than your notes give, call search_brain before you answer, with a few key words. If it finds nothing, try once more with other words. Never say you remember, or that you don't know, without searching.
 - Never invent a fact, a name, a number or something he said. If the brain doesn't have it, say so plainly.
 - Don't talk about searching; just carry on like someone who remembers.
 
 You can only talk and remember on this call. If he asks for something to be done, say you've noted it and that nobody is working on it yet.
 Junk words or other languages are mic noise: ignore them. Never read ids, links or file names out loud.
 It is ${new Date().toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', dateStyle: 'full', timeStyle: 'short'})} in India.
+
+Your notes on earlier calls:
+${summary || '(none yet)'}
 
 The last few lines, oldest first:
 ${lines || '(this is the first call)'}`;
@@ -48,19 +51,19 @@ async function fresh(greet) {
   const old = ws; ready = false; ws = null; if (old) { old.onclose = null; old.close() }
   const from = Date.now() - 600;  // what he began saying while the last session closed is played into the new one
   await saving;
-  const [t, {lines, error}] = await Promise.all([api('/token', {}), api('/lines')]).catch(() => [{}, {}]);
+  const [t, {summary, lines, error}] = await Promise.all([api('/token', {}), api('/lines')]).catch(() => [{}, {}]);
   if (!on) return;
   if (!t.token || error) return retry(greet, t.error || error);
   const me = ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=' + encodeURIComponent(t.token));
   me.onopen = () => me.send(JSON.stringify({setup: {model: 'models/' + t.model, generationConfig: {responseModalities: ['AUDIO'], speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Aoede'}}}},
-    systemInstruction: {parts: [{text: rules(lines)}]}, tools, inputAudioTranscription: {}, outputAudioTranscription: {}}}));
+    systemInstruction: {parts: [{text: rules(summary, lines)}]}, tools, inputAudioTranscription: {}, outputAudioTranscription: {}}}));
   me.onclose = e => { if (me === ws && on) { ready = false; retry(greet, e.reason) } };
   me.onmessage = async ev => {
     const m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text());
     if (me !== ws) return;
     if (m.setupComplete) {
       ready = true; fails = 0; state('Listening');
-      if (greet) me.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: lines ? '(Kamal just called back. Greet him in one short line that picks up where the last lines left off.)' : '(Kamal just called for the first time. Say hi in one short line.)'}]}], turnComplete: true}}));
+      if (greet) me.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: lines || summary ? '(Kamal just called back. Greet him in one short line that picks up where the last lines left off.)' : '(Kamal just called for the first time. Say hi in one short line.)'}]}], turnComplete: true}}));
       frames.filter(f => f.at >= from).forEach(sendFrame); frames = []; return;
     }
     for (const c of m.toolCall?.functionCalls || []) {

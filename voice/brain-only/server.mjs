@@ -1,5 +1,5 @@
-// A voice call with no chat history: every turn starts from the last few lines in the brain, and everything said goes back into it
-// (topc-social/unwall-tasks#66). Runs on the mini beside Basic Memory. node server.mjs, then open PORT through `tailscale serve`.
+// A voice call with no chat history: every turn starts from a cached summary of earlier calls plus the last few lines, and everything
+// said goes into the brain, which is searched only for what the summary lacks (topc-social/unwall-tasks#66). Runs on the mini beside Basic Memory. node server.mjs, then open PORT through `tailscale serve`.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,7 +7,9 @@ import os from 'node:os';
 
 const PORT = +(process.env.PORT || 8815), BRAIN = process.env.BRAIN || 'unwall-call', DIR = path.join(os.homedir(), 'brains', BRAIN);
 const UNWALL = 'https://unwall.kamalkhatwani69.workers.dev', KEY = fs.readFileSync(path.join(os.homedir(), '.config/unwall-key'), 'utf8').trim();
-const LINES = 4;  // exchanges carried into a turn
+const LINES = 4;  // exchanges carried into a turn word for word
+// the cache: one running summary of every exchange older than the last few lines; the brain stays the lasting store
+const CACHE = path.join(os.homedir(), '.cache/unwall-brain-only', BRAIN + '.json');
 // client work stays off Gemini, as on Unwall's own calls
 const CLIENT = /gostock|stockup|qbd|quickbooks|peoplewiz|dashoz|apricot|timey|linktoany/i;
 
@@ -37,6 +39,31 @@ async function tool(name, args) {
 const said = () => fs.existsSync(DIR) ? fs.readdirSync(DIR).filter(f => f.endsWith('.md')).sort() : [];
 const body = f => fs.readFileSync(path.join(DIR, f), 'utf8').replace(/^---[\s\S]*?\n---\n/, '').trim();
 
+const cache = () => { try { return JSON.parse(fs.readFileSync(CACHE, 'utf8')) } catch { return {upTo: '', text: ''} } };
+// exchanges after the summary's last one, at least the last few: a fold that hasn't finished leaves no gap
+const recent = () => { const all = said(), {upTo} = cache(); return all.slice(Math.min(all.length - LINES, all.findIndex(f => f > upTo) >>> 0)) };
+
+async function fold() {
+  const c = cache(), old = said().slice(0, -LINES).filter(f => f > c.upTo);
+  if (!old.length) return;
+  const prompt = `You keep the running notes of Kamal's voice calls with Unwall, his assistant. These notes are all Unwall sees of earlier calls, so a fact left out is forgotten until someone searches for it.
+
+Rewrite the notes with the new exchanges folded in. Keep every fact, decision, name, number, date, reason, plan and request Kamal gave, and anything Unwall promised. Drop greetings and small talk. When something changed, keep only the new version. One short line per topic, oldest topics first, at most 300 words. Write the notes only.
+
+Notes so far:
+${c.text || '(none yet)'}
+
+New exchanges:
+${old.map(body).join('\n\n')}`;
+  const r = await fetch(UNWALL + '/api/relay/summarize', {method: 'POST', signal: AbortSignal.timeout(30000), headers: {'content-type': 'application/json', authorization: `Bearer ${KEY}`}, body: JSON.stringify({prompt})});
+  const {text, error} = await r.json().catch(() => ({}));
+  if (!text) throw Error(`summary: ${error || r.status}`);
+  fs.mkdirSync(path.dirname(CACHE), {recursive: true});
+  fs.writeFileSync(CACHE, JSON.stringify({upTo: old.at(-1), text: text.trim(), at: Date.now()}));
+}
+let folding = Promise.resolve();
+const refold = () => folding = folding.then(fold).catch(e => console.error('fold', e.message));
+
 async function search(q) {
   const find = (project, n) => tool('bm_search', {project, query: q, page_size: n, lines: 0, max_matches: 30}).catch(e => `(couldn't search: ${e.message})`);
   const [calls, topc] = await Promise.all([find(BRAIN, 6), find('topc', 3)]);
@@ -57,9 +84,9 @@ async function save({kamal, unwall}) {
 }
 
 const routes = {
-  'GET /lines': async () => ({lines: said().slice(-LINES).map(body).join('\n\n')}),
+  'GET /lines': async () => ({summary: cache().text, lines: recent().map(body).join('\n\n')}),
   'GET /search': async u => ({found: await search((u.searchParams.get('q') || '').slice(0, 300))}),
-  'POST /save': async (u, b) => { await save(b); return {ok: true} },
+  'POST /save': async (u, b) => { await save(b); refold(); return {ok: true} },
   'POST /token': async () => (await fetch(UNWALL + '/api/one/voice', {method: 'POST', headers: {authorization: `Bearer ${KEY}`}})).json(),
 };
 await tool('bm_project_list', {}).then(t => t.includes(`- ${BRAIN} `) || tool('bm_project_create', {name: BRAIN, path: DIR}));
@@ -76,4 +103,4 @@ http.createServer(async (q, r) => {
     const out = await route(u, raw ? JSON.parse(raw) : {});
     send(200, 'application/json', JSON.stringify({...out, ms: Date.now() - t}));
   } catch (e) { console.error(u.pathname, e.message); send(502, 'application/json', JSON.stringify({error: e.message})) }
-}).listen(PORT, '127.0.0.1', () => console.log(`brain-only call on ${PORT}, brain "${BRAIN}"`));
+}).listen(PORT, '127.0.0.1', () => { console.log(`brain-only call on ${PORT}, brain "${BRAIN}"`); refold() });
