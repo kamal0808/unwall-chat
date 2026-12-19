@@ -80,7 +80,9 @@ async function search(q) {
 async function save({kamal, unwall}) {
   const id = new Date().toISOString().replace(/[-:.Z]/g, '').replace('T', '-');
   const when = new Date().toLocaleString('en-IN', {timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short'});
-  await tool('bm_write', {project: BRAIN, identifier: `${id}.md`, title: id, content: `${when}\n${kamal ? `Kamal: ${kamal}\n` : ''}${unwall ? `Unwall: ${unwall}\n` : ''}`});
+  // a write that timed out is retried by tool(), and finds its own first try already saved
+  await tool('bm_write', {project: BRAIN, identifier: `${id}.md`, title: id, content: `${when}\n${kamal ? `Kamal: ${kamal}\n` : ''}${unwall ? `Unwall: ${unwall}\n` : ''}`})
+    .catch(e => { if (!e.message.startsWith('ALREADY_EXISTS')) throw e });
 }
 
 const routes = {
