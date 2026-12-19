@@ -91,7 +91,8 @@ const routes = {
   'POST /save': async (u, b) => { await save(b); refold(); return {ok: true} },
   'POST /token': async () => (await fetch(UNWALL + '/api/one/voice', {method: 'POST', headers: {authorization: `Bearer ${KEY}`}})).json(),
 };
-await tool('bm_project_list', {}).then(t => t.includes(`- ${BRAIN} `) || tool('bm_project_create', {name: BRAIN, path: DIR}));
+// not awaited: a slow brain must not keep the page from starting
+tool('bm_project_list', {}).then(t => t.includes(`- ${BRAIN} `) || tool('bm_project_create', {name: BRAIN, path: DIR})).catch(e => console.error('brain', e.message));
 http.createServer(async (q, r) => {
   const u = new URL(q.url, 'http://x'), send = (code, type, data) => r.writeHead(code, {'content-type': type, 'cache-control': 'no-store'}).end(data);
   if (u.pathname === '/') return send(200, 'text/html; charset=utf-8', fs.readFileSync(new URL('index.html', import.meta.url)));
