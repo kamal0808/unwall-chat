@@ -1,10 +1,12 @@
-"""Posts Kamal's personal calendar (today and tomorrow) to Unwall every few minutes, as the note "today", so the call knows his day."""
+"""Posts Kamal's personal calendar (today and tomorrow) to Unwall every few minutes, as the note "today", so the call knows his day,
+and Ramu Kaka's coaching script for calls as the note "coach"."""
 import json, os, subprocess, urllib.request
 from datetime import datetime, timedelta, timezone
 
 HOME = os.path.expanduser("~")
 UNWALL = "https://unwall.kamalkhatwani69.workers.dev"
 IST = timezone(timedelta(hours=5, minutes=30))
+COACH = f"{HOME}/dev/ramu-kaka/capabilities/call-coach.md"  # personal, so it stays in Ramu Kaka (gitignored), never in this repo
 CALENDAR = ("googlecalendar_hyne-value", "kamalkhatwani69@gmail.com")  # personal only, never LinkToAny
 
 
@@ -25,10 +27,10 @@ def calendar(now):
 
 def main():
     key = open(f"{HOME}/.config/unwall-key").read().strip()
-    text = "\n".join(calendar(datetime.now(IST))) or "- nothing"
-    req = urllib.request.Request(f"{UNWALL}/api/relay/note", json.dumps({"id": "today", "note": {"text": text}}).encode(),
-                                 {"content-type": "application/json", "authorization": f"Bearer {key}", "user-agent": "unwall-voice/1"})
-    urllib.request.urlopen(req, timeout=20).read()
+    post = lambda id, text: urllib.request.urlopen(urllib.request.Request(f"{UNWALL}/api/relay/note", json.dumps({"id": id, "note": {"text": text}}).encode(),
+                                 {"content-type": "application/json", "authorization": f"Bearer {key}", "user-agent": "unwall-voice/1"}), timeout=20).read()
+    post("coach", open(COACH).read() if os.path.exists(COACH) else "")
+    post("today", "\n".join(calendar(datetime.now(IST))) or "- nothing")
 
 
 if __name__ == "__main__":

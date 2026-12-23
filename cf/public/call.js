@@ -88,7 +88,7 @@ His calendar, today and tomorrow:
 ${today || '(not loaded)'}
 His goals: ${goals || '(not set)'}
 His project priority, most important first: ${order.join(', ') || '(not set)'}
-
+${window.chatNote?.('coach')?.text ? '\nCoaching. When he brings up what this covers, it beats everything above: follow it, leave work for later and never mix the two:\n' + window.chatNote('coach').text + '\n' : ''}
 ${window.chatNote?.('brief')?.three ? 'His own list for today, in order (this beats the project priority):\n' + window.chatNote('brief').three + '\n\n' : ''}${lastCall ? 'What was said on his last calls. His word there beats the list below: never bring back anything he said is done, wrong or not a priority.\n' + lastCall + '\n\n' : ''}These need him, most important first (it can be out of date):
 ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('These you settle yourself. Never ask him about them; a passing word at most:' + (started.length ? ` (already started as this call began: ${started.map(i => i.title).join(', ')})` : ''), list.filter(i => verdict(i)?.kind === 'do'))}${named('Client work. Details stay with Claude and go on his screen: when he names it, call ask_claude for where it stands and what is next, and go on talking:', list.filter(i => i.client))}${named('News only, for when he asks:', list.filter(i => verdict(i)?.kind === 'none'))}${named('Not sorted yet. Use read_chat before saying anything about one:', list.filter(i => !i.client && !verdict(i)))}`;
   }
@@ -105,6 +105,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
       items: {type: 'ARRAY', description: 'stats: {label, value}; bars: {label, value}; steps: {text, done}', items: {type: 'OBJECT', properties: {label: {type: 'STRING'}, value: {type: 'STRING'}, text: {type: 'STRING'}, done: {type: 'BOOLEAN'}}}}, text: {type: 'STRING'}}, required: ['kind']}},
     {name: 'show_chat', description: "Put a chat's state, open questions, screenshots and links on his screen. Call it whenever you start talking about a chat.", parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}, about: {type: 'STRING', description: 'the open question you are on now, if any'}}, required: ['id']}},
     {name: 'open_chat', description: 'Show one chat on his screen.', parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}}, required: ['id']}},
+    {name: 'start_checkins', description: 'Time a guided exercise: you get a nudge once a minute for that many minutes, so you can ask for a fresh rating. 0 minutes stops it.', parameters: {type: 'OBJECT', properties: {minutes: {type: 'NUMBER'}, ask: {type: 'STRING', description: 'what to ask him at each nudge'}}, required: ['minutes']}},
     {name: 'end_call', description: 'End the call.', parameters: {type: 'OBJECT', properties: {}}},
   ]}, {googleSearch: {}}];
 
@@ -160,6 +161,8 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
     else if (fc.name === 'show_chat') response = (await window.showChat?.(a.id, a.about)) ? {ok: true, shown: isClient(a.id) ? '(client work: on his screen only)' : window.chatNote?.(a.id) || null} : {ok: false, error: 'unknown chat id'};
     else if (fc.name === 'read_chat') response = isClient(a.id) ? {error: 'client work: use ask_claude with this id'} : known ? {history: (await turnsOf(a.id, 30)).slice(-14000)} : {error: 'unknown chat id'};
     else if (fc.name === 'open_chat') { const x = queue().find(x => x.desk === a.id || x.thread === a.id); if (x) jump(x); else response = {ok: false, error: 'not found'} }
+    else if (fc.name === 'start_checkins') { checkins.forEach(clearTimeout); const n = Math.min(Math.max(Math.round(+a.minutes) || 0, 0), 15)
+      checkins = Array.from({length: n}, (_, i) => setTimeout(() => window.tellCall(`(Minute ${i + 1} of ${n} is up${i + 1 === n ? ', the last one' : ''}. ${a.ask || 'Ask him for his number now.'} Keep it to one or two short lines.)`), (i + 1) * 60000)); response = {ok: true, minutes: n} }
     else if (fc.name === 'end_call') setTimeout(() => endCall(), 1500);
     ws?.send(JSON.stringify({toolResponse: {functionResponses: [{id: fc.id, name: fc.name, response}]}}));
   }
@@ -281,7 +284,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
   window.callPick = id => { window.showChat?.(id); const t = deskById(id)?.title || threads[id]?.name || ''; window.tellCall(`(Kamal clicked the chat "${t}" [${id}] on his screen. Switch to it now: one line on where it stands and what you suggest.)`) };
 
   // Claude's background answers: its ui blocks pop up at once, its words wait for the next pause
-  let cursor = 0, polling = null, fromClaude = [], linked = new Set(), watching = {}, timeNoted = 0;
+  let checkins = [], cursor = 0, polling = null, fromClaude = [], linked = new Set(), watching = {}, timeNoted = 0;
   async function watch(id, title) { const n = ((await (await fetch('/api/one/desktop/' + encodeURIComponent(id))).json().catch(() => ({}))).turns || []).length; watching[id] = {n, title, last: ''} }
   async function pollClaude() {
     if (!ws) return;
@@ -319,7 +322,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
   function endCall(dropped) {
     walkedIn = false;
     if (!ws && !mic) return;
-    const w = ws; ws = null; handle = null; clearInterval(timer); clearTimeout(polling); polling = null; fromClaude = [];
+    const w = ws; ws = null; handle = null; clearInterval(timer); checkins.forEach(clearTimeout); checkins = []; clearTimeout(polling); polling = null; fromClaude = [];
     try { w?.close() } catch {}
     stopPlayback(); mic?.getTracks().forEach(t => t.stop()); mic = null;
     try { ctx?.close() } catch {}
