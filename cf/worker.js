@@ -133,7 +133,7 @@ export default {
       const id = r?.ok ? (await r.text()).match(/"videoId":"([\w-]{11})"/)?.[1] : null;
       return id ? json({id}) : json({error: 'none found'}, 404);
     }
-    return env.BOX.get(env.BOX.idFromName('kamal')).fetch(req);
+    return env.BOX.get(env.BOX.idFromName(url.pathname === '/api/one/eyes' ? 'eyes' : 'kamal')).fetch(req);
   },
 };
 
