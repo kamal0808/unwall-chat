@@ -24,7 +24,10 @@ main { min-height: 100%; display: grid; place-content: center; justify-items: ce
 #move img { display: block; width: 100%; max-width: 620px; max-height: 50vh; aspect-ratio: 3/2; object-fit: cover; border-radius: 16px; }
 #move figcaption { margin-top: 12px; font-size: clamp(20px, 2.4vw, 34px); font-weight: 600; }
 body.moving main { gap: 24px; }
-body.moving #says { font-size: clamp(18px, 1.8vw, 26px); font-weight: 400; color: var(--muted); max-width: 60ch; min-height: 2.4em; }
+body.moving #says { font-size: clamp(18px, 1.8vw, 26px); font-weight: 400; color: var(--muted); max-width: 40ch; min-height: 2.4em; }
+#eye { position: fixed; right: 20px; bottom: 20px; width: min(24vw, 300px); border-radius: 14px; }
+#seen { margin: 0; min-height: 1.4em; color: var(--go); font-size: clamp(18px, 2vw, 28px); font-weight: 600; }
+#eye[hidden], #seen[hidden] { display: none; }
 #me { font: inherit; font-size: 24px; font-weight: 600; min-width: 220px; min-height: 72px; padding: 16px 40px; border: 0; border-radius: 999px; background: var(--go); color: #1c1f1a; cursor: pointer; }
 #me:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
 body.oncall #me { background: var(--stop); }
@@ -34,9 +37,11 @@ body.oncall #me { background: var(--stop); }
 <body>
 <main>
   <section id="move" hidden></section>
+  <p id="seen" role="status" hidden></p>
   <div id="says" role="status" aria-live="polite">Ready when you are.</div>
   <button id="me">Start</button>
 </main>
+<canvas id="eye" hidden aria-label="What Coach's camera sees"></canvas>
 <script>
 const $ = id => document.getElementById(id);
 const KEY = (() => { try { return localStorage.getItem('unwall-key') || '' } catch { return '' } })();
@@ -72,10 +77,22 @@ const showMove = text => {
   if (!m || $('move').dataset.now === m[1]) return;
   const [, name, reps, folder, ...steps] = m;
   $('move').dataset.now = name;
-  $('move').innerHTML = `<h1>${name} <b>× ${reps}</b></h1><div>${steps.map(([n, words], i) => `<figure><img src="${photo(folder, n)}" alt="" onerror="this.remove()"><figcaption>${i + 1}. ${words}</figcaption></figure>`).join('')}</div>`;
+  $('move').innerHTML = `<h1>${name} <b id="reps">× ${reps}</b></h1><div>${steps.map(([n, words], i) => `<figure><img src="${photo(folder, n)}" alt="" onerror="this.remove()"><figcaption>${i + 1}. ${words}</figcaption></figure>`).join('')}</div>`;
   $('move').hidden = false; document.body.classList.add('moving');
+  goal = reps; eyes?.move(name);
 };
 const clearMove = () => { $('move').hidden = true; delete $('move').dataset.now; document.body.classList.remove('moving') };
+// the camera counts on this device; Coach gets the number as text (watch.js)
+let eyes = null, goal = 0, watching = false;
+const seen = text => { $('seen').textContent = text; $('seen').hidden = !text };
+const openEyes = async () => { watching = true; const {watch} = await import('/watch.js').catch(() => ({})); if (!watch || !watching) return;
+  eyes = watch($('eye'), {
+    count: n => { $('reps').textContent = `${n} / ${goal}`; if (n === goal) window.tellCall(`(Camera: he just finished ${n} of ${goal}, ${eyes.count.name}. React in a few words and take up his work again. The next set comes at its own nudge.)`) },
+    lost: gone => seen(gone ? 'Step back a little so I can see your arms.' : ''),
+    off: why => { closeEyes(); seen(why); tell('(The camera is off, so you cannot see or count his reps today. Ask him instead.)') } });
+  $('eye').hidden = false; const now = $('move').dataset.now; if (now && now !== 'plates') eyes.move(now) };
+const closeEyes = () => { watching = false; eyes?.stop(); eyes = null; $('eye').hidden = true; seen('') };
+let tell = () => {};
 let sayTimer;
 const say = (html, ms) => { if (window.callOn?.() && !html.startsWith('<')) showMove(html); clearTimeout(sayTimer); $('says').innerHTML = html; if (ms) sayTimer = setTimeout(() => $('says').textContent = 'Ready when you are.', ms) };
 const mood = () => {};
@@ -84,9 +101,15 @@ const queue = () => [], threads = {}, deskById = () => null, jump = () => {};
 let notes = {};
 window.loadNotes = async () => { notes = (await (await fetch('/api/one/notes')).json().catch(() => ({}))).notes || notes };
 window.chatNote = id => notes[id];
-new MutationObserver(() => { const on = document.body.classList.contains('oncall'); $('me').textContent = on ? 'Stop' : 'Start'; if (!on && !$('move').hidden) clearMove() }).observe(document.body, {attributes: true, attributeFilter: ['class']});
+let tried = false; // one camera try per call
+new MutationObserver(() => { const on = document.body.classList.contains('oncall'); $('me').textContent = on ? 'Stop' : 'Start'; if (on && !watching && !tried) { tried = true; openEyes() } if (!on) { tried = false; if (watching) closeEyes(); if (!$('move').hidden) clearMove() } }).observe(document.body, {attributes: true, attributeFilter: ['class']});
 $('me').onclick = () => window.callOn() ? window.endCall() : window.startCall();
 </script>
 <script src="/call.js"></script>
+<script>
+// every nudge carries what the camera has counted, so Coach never has to ask
+tell = window.tellCall;
+window.tellCall = text => tell(eyes?.count && !text.startsWith('(Camera') ? `${text} (Camera count so far: ${eyes.count.name}, ${eyes.count.n} of ${goal}.)` : text);
+</script>
 </body>
 </html>
