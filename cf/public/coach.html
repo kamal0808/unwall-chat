@@ -14,6 +14,16 @@ main { min-height: 100%; display: grid; place-content: center; justify-items: ce
 /* read from across the desk, mid-set */
 #says { font-size: clamp(32px, 5.5vw, 84px); line-height: 1.15; font-weight: 600; max-width: 18ch; min-height: 2.3em; text-wrap: balance; }
 #says .hint { color: var(--muted); font-size: .5em; font-weight: 400; }
+#move { display: grid; justify-items: center; gap: 20px; }
+#move[hidden] { display: none; }
+#move h1 { margin: 0; font-size: clamp(32px, 5vw, 72px); line-height: 1.1; }
+#move h1 b { color: var(--go); }
+#move div { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+#move figure { margin: 0; }
+#move img { display: block; width: 100%; max-width: 620px; max-height: 50vh; aspect-ratio: 3/2; object-fit: cover; border-radius: 16px; }
+#move figcaption { margin-top: 12px; font-size: clamp(20px, 2.4vw, 34px); font-weight: 600; }
+body.moving main { gap: 24px; }
+body.moving #says { font-size: clamp(18px, 1.8vw, 26px); font-weight: 400; color: var(--muted); max-width: 60ch; min-height: 2.4em; }
 #me { font: inherit; font-size: 24px; font-weight: 600; min-width: 220px; min-height: 72px; padding: 16px 40px; border: 0; border-radius: 999px; background: var(--go); color: #1c1f1a; cursor: pointer; }
 #me:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
 body.oncall #me { background: var(--stop); }
@@ -22,6 +32,7 @@ body.oncall #me { background: var(--stop); }
 </head>
 <body>
 <main>
+  <section id="move" hidden></section>
   <div id="says" role="status" aria-live="polite">Ready when you are.</div>
   <button id="me">Start</button>
 </main>
@@ -32,15 +43,40 @@ const rawFetch = window.fetch.bind(window);
 window.fetch = (u, o = {}) => rawFetch(u, {...o, headers: {...(o.headers || {}), authorization: `Bearer ${KEY}`}}).then(r => { if (r.status === 401) say('Locked. Open Unwall once on this device first.'); return r });
 const post = (u, b) => fetch(u, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)});
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+// photos: github.com/yuhonas/free-exercise-db (public domain), pinned to one commit
+const PHOTOS = 'https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@a304abf2afcf2d2e89db658431f2a1ae52b5ebf1/exercises/';
+// what Coach says -> title, reps, photo folder, [photo, words] for the start and the move
+const MOVES = [
+  [/shoulder press|overhead press/i, 'Shoulder press', 10, 'Dumbbell_Shoulder_Press', [0, 'Sit back, hands at shoulders'], [1, 'Push up']],
+  [/curls?\b/i, 'Curl', 10, 'Hammer_Curls', [0, 'Stand, arms down'], [1, 'Bend elbows, thumbs up']],
+  [/\brow\b(?=[\s,.:]*(ten|10))/i, 'Row', 10, 'Bent_Over_Two-Dumbbell_Row', [0, 'Lean forward, back flat'], [1, 'Pull elbows back']],
+  [/squats?\b/i, 'Squat', 12, 'Dumbbell_Squat', [0, 'Stand tall'], [1, 'Sit down low, then stand']],
+  [/arm circles?/i, 'Arm circles', 20, 'Arm_Circles', [0, 'Arms out to the sides'], [1, 'Draw small circles']],
+  [/push.?ups?\b/i, 'Desk push-up', 10, 'Incline_Push-Up', [1, 'Hands on the desk edge'], [0, 'Chest down, then push away']],
+  [/side raises?|lateral raises?/i, 'Side raise', 10, 'Side_Lateral_Raise', [0, 'Stand, arms down'], [1, 'Lift out to the sides']],
+];
+const photo = (folder, n) => `${PHOTOS}${folder}/${n}.jpg`;
+MOVES.forEach(([, , , folder]) => [0, 1].forEach(n => { new Image().src = photo(folder, n) }));
+const lastSaid = (re, text) => [...text.matchAll(new RegExp(re, 'gi'))].pop()?.index ?? -1;
+// the move he hears is the move he sees; it stays up until Coach names another
+const showMove = text => {
+  const m = MOVES.map(x => [lastSaid(x[0], text), x]).filter(([i]) => i >= 0).sort((a, b) => b[0] - a[0])[0]?.[1];
+  if (!m || $('move').dataset.now === m[1]) return;
+  const [, name, reps, folder, ...steps] = m;
+  $('move').dataset.now = name;
+  $('move').innerHTML = `<h1>${name} <b>× ${reps}</b></h1><div>${steps.map(([n, words], i) => `<figure><img src="${photo(folder, n)}" alt="" onerror="this.remove()"><figcaption>${i + 1}. ${words}</figcaption></figure>`).join('')}</div>`;
+  $('move').hidden = false; document.body.classList.add('moving');
+};
+const clearMove = () => { $('move').hidden = true; delete $('move').dataset.now; document.body.classList.remove('moving') };
 let sayTimer;
-const say = (html, ms) => { clearTimeout(sayTimer); $('says').innerHTML = html; if (ms) sayTimer = setTimeout(() => $('says').textContent = 'Ready when you are.', ms) };
+const say = (html, ms) => { if (window.callOn?.() && !html.startsWith('<')) showMove(html); clearTimeout(sayTimer); $('says').innerHTML = html; if (ms) sayTimer = setTimeout(() => $('says').textContent = 'Ready when you are.', ms) };
 const mood = () => {};
 // Coach has no chats and no work list: call.js asks for them, and here there are none
 const queue = () => [], threads = {}, deskById = () => null, jump = () => {};
 let notes = {};
 window.loadNotes = async () => { notes = (await (await fetch('/api/one/notes')).json().catch(() => ({}))).notes || notes };
 window.chatNote = id => notes[id];
-new MutationObserver(() => $('me').textContent = document.body.classList.contains('oncall') ? 'Stop' : 'Start').observe(document.body, {attributes: true, attributeFilter: ['class']});
+new MutationObserver(() => { const on = document.body.classList.contains('oncall'); $('me').textContent = on ? 'Stop' : 'Start'; if (!on && !$('move').hidden) clearMove() }).observe(document.body, {attributes: true, attributeFilter: ['class']});
 $('me').onclick = () => window.callOn() ? window.endCall() : window.startCall();
 </script>
 <script src="/call.js"></script>
