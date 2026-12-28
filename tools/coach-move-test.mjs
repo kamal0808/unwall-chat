@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 const page = readFileSync(new URL('../cf/public/coach.html', import.meta.url), 'utf8');
 const src = page.slice(page.indexOf('const PHOTOS'), page.indexOf('const clearMove'));
 const el = {dataset: {}};
-const showMove = new Function('$', 'Image', 'document', 'let goal, eyes;' + src + 'return showMove')(() => el, class {}, {body: {classList: {add() {}}}});
+const showMove = new Function('$', 'Image', 'document', 'let goal, eyes, told;' + src + 'return showMove')(() => el, class {}, {body: {classList: {add() {}}}});
 for (const [said, want] of [
   ['Coach here. One 2 kilo plate on each side.', 'plates'],
   ['Coach here. Grab the dumbbells. Shoulder press, ten. Copy the photo.', 'Shoulder press'],

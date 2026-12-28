@@ -196,6 +196,13 @@ export class Box extends DurableObject {
       if (!/^[\w-]+$/.test(id || '') || !note || typeof note !== 'object') return json({error: 'bad note'}, 400);
       await this.ctx.storage.put('note:' + id, note); return json({ok: true});
     }
+    // the Coach page and the Pad's camera page share the set and the count; kept in memory only, never a picture
+    if (p === '/api/one/eyes' && req.method === 'POST') {
+      const b = await body(), e = this.eyes ||= {move: '', id: 0, coachAt: 0, pad: null, padAt: 0}, now = Date.now();
+      if (b.pad) { e.pad = {id: Number(b.pad.id) || 0, n: Number(b.pad.n) || 0, sees: !!b.pad.sees}; e.padAt = now }
+      else { e.move = String(b.move || '').slice(0, 40); e.id = Number(b.id) || 0; e.coachAt = now }
+      return json({move: e.move, id: e.id, coach: now - e.coachAt < 5000, pad: now - e.padAt < 5000 ? e.pad : null});
+    }
     // call records: what each voice call sent where, so the next call picks up after it
     if (p === '/api/one/calls' && req.method === 'POST') {
       const {at, ended, sent, said} = await body();

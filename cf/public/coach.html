@@ -25,7 +25,8 @@ main { min-height: 100%; display: grid; place-content: center; justify-items: ce
 #move figcaption { margin-top: 12px; font-size: clamp(20px, 2.4vw, 34px); font-weight: 600; }
 body.moving main { gap: 24px; }
 body.moving #says { font-size: clamp(18px, 1.8vw, 26px); font-weight: 400; color: var(--muted); max-width: 40ch; min-height: 2.4em; }
-#eye { position: fixed; right: 20px; bottom: 20px; width: min(24vw, 300px); border-radius: 14px; }
+#eye { position: fixed; right: 20px; bottom: 20px; display: grid; gap: 10px; width: min(18vw, 220px); }
+#eye canvas { display: block; width: 100%; border-radius: 12px; }
 #seen { margin: 0; min-height: 1.4em; color: var(--go); font-size: clamp(18px, 2vw, 28px); font-weight: 600; }
 #eye[hidden], #seen[hidden] { display: none; }
 #me { font: inherit; font-size: 24px; font-weight: 600; min-width: 220px; min-height: 72px; padding: 16px 40px; border: 0; border-radius: 999px; background: var(--go); color: #1c1f1a; cursor: pointer; }
@@ -41,7 +42,7 @@ body.oncall #me { background: var(--stop); }
   <div id="says" role="status" aria-live="polite">Ready when you are.</div>
   <button id="me">Start</button>
 </main>
-<canvas id="eye" hidden aria-label="What Coach's camera sees"></canvas>
+<div id="eye" hidden aria-label="What Coach's cameras see"></div>
 <script>
 const $ = id => document.getElementById(id);
 const KEY = (() => { try { return localStorage.getItem('unwall-key') || '' } catch { return '' } })();
@@ -79,17 +80,18 @@ const showMove = text => {
   $('move').dataset.now = name;
   $('move').innerHTML = `<h1>${name} <b id="reps">× ${reps}</b></h1><div>${steps.map(([n, words], i) => `<figure><img src="${photo(folder, n)}" alt="" onerror="this.remove()"><figcaption>${i + 1}. ${words}</figcaption></figure>`).join('')}</div>`;
   $('move').hidden = false; document.body.classList.add('moving');
-  goal = reps; eyes?.move(name);
+  goal = reps; told = ''; eyes?.move(name);
 };
 const clearMove = () => { $('move').hidden = true; delete $('move').dataset.now; document.body.classList.remove('moving') };
 // the camera counts on this device; Coach gets the number as text (watch.js)
-let eyes = null, goal = 0, watching = false;
+let eyes = null, goal = 0, watching = false, told = ''; // told: the set Coach already heard is finished
 const seen = text => { $('seen').textContent = text; $('seen').hidden = !text };
 const openEyes = async () => { watching = true; const {watch} = await import('/watch.js').catch(() => ({})); if (!watch || !watching) return;
   eyes = watch($('eye'), {
-    count: n => { $('reps').textContent = `${n} / ${goal}`; if (n === goal) window.tellCall(`(Camera: he just finished ${n} of ${goal}, ${eyes.count.name}. React in a few words and take up his work again. The next set comes at its own nudge.)`) },
-    lost: gone => seen(gone ? 'Step back a little so I can see your arms.' : ''),
-    off: why => { closeEyes(); seen(why); tell('(The camera is off, so you cannot see or count his reps today. Ask him instead.)') } });
+    count: n => { $('reps').textContent = `${n} / ${goal}`; if (n >= goal && told !== $('move').dataset.now) { told = $('move').dataset.now; window.tellCall(`(Camera: he just finished ${n} of ${goal}, ${eyes.count.name}. React in a few words and take up his work again. The next set comes at its own nudge.)`) } },
+    lost: gone => seen(gone ? 'No camera can see your arms. Move a little.' : ''),
+    pad: here => { if (here) { seen('The Pad is watching too.'); setTimeout(() => /Pad/.test($('seen').textContent) && seen(''), 4000) } },
+    off: why => { seen(why); tell('(The laptop cameras are off. Unless a Camera note gives you a count, ask him how many he did.)') } });
   $('eye').hidden = false; const now = $('move').dataset.now; if (now && now !== 'plates') eyes.move(now) };
 const closeEyes = () => { watching = false; eyes?.stop(); eyes = null; $('eye').hidden = true; seen('') };
 let tell = () => {};

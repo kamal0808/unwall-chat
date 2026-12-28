@@ -33,38 +33,54 @@ export function counter(name) {
 export const pose = (r, aspect) => { const at = r.landmarks?.[0]; if (!at) return null; const l = at.map(q => ({...q, x: q.x * aspect}));
   return {at: l, world: r.worldLandmarks[0], wide: Math.max(.05, Math.hypot(l[11].x - l[12].x, l[11].y - l[12].y))} };
 
-let finder; // loaded once, on the first Start
-const load = () => finder ||= (async () => { const {FilesetResolver, PoseLandmarker} = await import(LIB + '/vision_bundle.mjs'), files = await FilesetResolver.forVisionTasks(LIB + '/wasm');
-  const make = delegate => PoseLandmarker.createFromOptions(files, {baseOptions: {modelAssetPath: MODEL, delegate}, runningMode: 'VIDEO', numPoses: 1});
-  return make('GPU').catch(() => make('CPU')) })().catch(e => { finder = null; throw e });
-// the laptop's own camera first; Iriun is his phone, which stays where it is
-async function camera() {
-  const get = id => navigator.mediaDevices.getUserMedia({video: {width: 640, height: 480, ...(id ? {deviceId: {exact: id}} : {facingMode: 'user'})}});
-  const first = await get(), cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
-  const own = cams.find(d => /facetime|built-?in|macbook/i.test(d.label)), now = first.getVideoTracks()[0];
-  if (!own || now.label === own.label) return first;
-  first.getTracks().forEach(t => t.stop()); return get(own.deviceId);
+let files; // loaded once, on the first Start; each camera gets its own tracker
+const finder = async () => { const {FilesetResolver, PoseLandmarker} = await import(LIB + '/vision_bundle.mjs'); files ||= FilesetResolver.forVisionTasks(LIB + '/wasm');
+  const made = async delegate => PoseLandmarker.createFromOptions(await files, {baseOptions: {modelAssetPath: MODEL, delegate}, runningMode: 'VIDEO', numPoses: 1});
+  return made('GPU').catch(() => made('CPU')) };
+// every camera on this device except Iriun, which is his phone: that one stays where it is
+async function cameras() {
+  const get = v => navigator.mediaDevices.getUserMedia({video: {width: 640, height: 480, ...v}});
+  const first = await get({facingMode: 'user'}), used = first.getVideoTracks()[0], phone = d => /iriun/i.test(d.label);
+  if (/Android|iPhone|iPad/.test(navigator.userAgent)) return [first]; // a tablet can run only one at a time
+  const rest = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && !phone(d) && d.label !== used.label);
+  const more = (await Promise.allSettled(rest.map(d => get({deviceId: {exact: d.deviceId}})))).filter(r => r.value).map(r => r.value);
+  if (!phone(used) || !more.length) return [first, ...more];
+  first.getTracks().forEach(t => t.stop()); return more;
 }
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
-// eye: the canvas he sees himself in. on.count(n), on.lost(bool), on.off(why)
-export function watch(eye, on) {
-  let run = true, stream, count = null, seenAt = 0, lost = false;
-  const video = Object.assign(document.createElement('video'), {muted: true, playsInline: true}), g = eye.getContext('2d');
-  const stop = () => { run = false; stream?.getTracks().forEach(t => t.stop()) };
-  (async () => {
-    stream = await camera(); if (!run) return stop();
-    video.srcObject = stream; await video.play();
-    const find = await load(); let at = -1; seenAt = performance.now();
-    const tick = () => { if (!run) return; const t = performance.now();
-      if (video.currentTime !== at && video.videoWidth) { at = video.currentTime; const w = eye.width = 320, h = eye.height = Math.round(320 * video.videoHeight / video.videoWidth);
-        g.setTransform(-1, 0, 0, 1, w, 0); g.drawImage(video, 0, 0, w, h);
-        const r = find.detectForVideo(video, t), p = pose(r, video.videoWidth / video.videoHeight);
-        if (p) { g.strokeStyle = '#b9d86a'; g.lineWidth = 4; for (const [a, b] of BONES) { const [q, s] = [r.landmarks[0][a], r.landmarks[0][b]]; if (q.visibility < SEEN || s.visibility < SEEN) continue; g.beginPath(); g.moveTo(q.x * w, q.y * h); g.lineTo(s.x * w, s.y * h); g.stroke() } }
-        const got = p && count ? count.see(p, t) : p ? false : null;
-        if (got !== null) seenAt = t; if (got) on.count(count.n);
-        if (lost !== t - seenAt > 1500) on.lost(lost = !lost) }
-      setTimeout(tick, 60) };
-    tick();
-  })().catch(e => { stop(); on.off(e.name === 'NotAllowedError' ? 'Camera not allowed, so I can\'t count.' : 'Camera didn\'t start, so I can\'t count.') });
-  return {stop, move: name => { count = counter(name); seenAt = performance.now() }, get count() { return count }};
+async function eye(stream, box, changed) {
+  const video = Object.assign(document.createElement('video'), {muted: true, playsInline: true, srcObject: stream}), pic = document.createElement('canvas'), g = pic.getContext('2d');
+  pic.title = stream.getVideoTracks()[0].label; box.append(pic);
+  const me = {run: true, count: null, seenAt: performance.now(), stop() { me.run = false; stream.getTracks().forEach(t => t.stop()); pic.remove(); find?.close() }};
+  let find; await video.play(); find = await finder(); if (!me.run) { find.close(); return me }
+  let at = -1; me.seenAt = performance.now();
+  const tick = () => { if (!me.run) return; const t = performance.now();
+    if (video.currentTime !== at && video.videoWidth) { at = video.currentTime; const w = pic.width = 320, h = pic.height = Math.round(320 * video.videoHeight / video.videoWidth);
+      g.setTransform(-1, 0, 0, 1, w, 0); g.drawImage(video, 0, 0, w, h);
+      const r = find.detectForVideo(video, t), p = pose(r, video.videoWidth / video.videoHeight);
+      if (p) { g.strokeStyle = '#b9d86a'; g.lineWidth = 4; for (const [a, b] of BONES) { const [q, s] = [r.landmarks[0][a], r.landmarks[0][b]]; if (q.visibility < SEEN || s.visibility < SEEN) continue; g.beginPath(); g.moveTo(q.x * w, q.y * h); g.lineTo(s.x * w, s.y * h); g.stroke() } }
+      const got = p && me.count ? me.count.see(p, t) : p ? false : null; if (got !== null) me.seenAt = t; if (got) changed() }
+    setTimeout(tick, 60) };
+  tick(); return me;
+}
+// All cameras watch the same set and the best count wins: a camera at a bad angle misses reps, it rarely invents them.
+// box: where he sees himself. on.count(n), on.lost(bool), on.off(why), on.pad(bool)
+export function watch(box, on, {pad: isPad} = {}) {
+  let run = true, eyes = [], move = null, best = 0, lost = null, pad = null, since = performance.now();
+  const total = () => { const n = Math.max(0, pad?.id === move?.id && pad?.n || 0, ...eyes.map(e => e.count?.n || 0)); if (n > best) { best = n; on.count?.(n) } };
+  const sees = () => eyes.some(e => performance.now() - e.seenAt < 1500);
+  const set = (name, id = Date.now()) => { move = {name, id}; best = 0; since = performance.now(); eyes.forEach(e => { e.count = counter(name); e.seenAt = since }) };
+  const check = setInterval(() => { const gone = !sees() && !pad?.sees && performance.now() - since > 3000; if (eyes.length && gone !== lost) on.lost?.(lost = gone) }, 500);
+  // the Pad runs this same code on its own page; the two meet at /api/one/eyes, numbers only
+  const meet = async () => { if (!run) return;
+    try { const r = await (await fetch('/api/one/eyes', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(isPad ? {pad: {id: move?.id || 0, n: best, sees: sees()}} : {move: move?.name || '', id: move?.id || 0})})).json();
+      if (isPad) { if (r.coach && r.id && r.id !== move?.id) set(r.move, r.id) } else { if (!!pad !== !!r.pad) on.pad?.(!!r.pad); pad = r.pad || null; total() } } catch {}
+    setTimeout(meet, 1000) };
+  const stop = () => { run = false; clearInterval(check); eyes.forEach(e => e.stop()); eyes = [] };
+  meet();
+  (async () => { const all = await cameras(); if (!run) return all.forEach(s => s.getTracks().forEach(t => t.stop()));
+    const up = await Promise.allSettled(all.map(async s => { const e = await eye(s, box, total); if (!run) return e.stop(); if (move) e.count = counter(move.name); eyes.push(e) }));
+    if (run && !eyes.length) throw up[0].reason;
+  })().catch(e => { console.error('camera', e); eyes = []; on.off?.(e.name === 'NotAllowedError' ? 'Camera not allowed, so I can\'t count.' : 'Camera didn\'t start, so I can\'t count.') });
+  return {stop, move: set, get count() { return move && {name: move.name, n: best} }};
 }

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1c1f1a">
+<link rel="icon" href="/icon.svg">
+<title>Coach's extra camera</title>
+<style>
+html, body { margin: 0; height: 100%; background: #1c1f1a; color: #eef0e8; font: 22px/1.4 system-ui, sans-serif; }
+main { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 24px; padding: 24px; box-sizing: border-box; text-align: center; }
+#eye canvas { display: block; width: min(80vw, 100vh); border-radius: 16px; }
+#n { margin: 0; font-size: 48px; font-weight: 700; min-height: 1.3em; }
+button { font: inherit; font-weight: 600; min-width: 220px; min-height: 72px; border: 0; border-radius: 999px; background: #b9d86a; color: #1c1f1a; }
+button:focus-visible { outline: 3px solid #eef0e8; outline-offset: 4px; }
+</style>
+</head>
+<body>
+<main>
+  <div id="eye"></div>
+  <p id="n" role="status">Lean me where I can see you.</p>
+  <button id="go">Watch me</button>
+</main>
+<script type="module">
+import {watch} from '/watch.js';
+const $ = id => document.getElementById(id), real = window.fetch.bind(window);
+let key = ''; const m = location.hash.match(/key=([\w-]+)/);
+try { if (m) { localStorage.setItem('unwall-key', m[1]); history.replaceState(null, '', location.pathname) } key = localStorage.getItem('unwall-key') || '' } catch { key = m?.[1] || '' }
+window.fetch = (u, o = {}) => real(u, String(u).startsWith('/api/') ? {...o, headers: {...o.headers, authorization: `Bearer ${key}`}} : o)
+  .then(r => { if (r.status === 401) $('n').textContent = 'Locked. Open Unwall once on this device first.'; return r });
+let eyes, lock;
+const awake = async () => { if (eyes && !document.hidden) lock = await navigator.wakeLock?.request('screen').catch(() => null) };
+document.addEventListener('visibilitychange', awake);
+$('go').onclick = () => {
+  if (eyes) { eyes.stop(); eyes = null; lock?.release(); $('go').textContent = 'Watch me'; $('n').textContent = 'Off.'; return }
+  $('go').textContent = 'Stop'; $('n').textContent = 'Starting…'; awake();
+  eyes = watch($('eye'), {count: n => { $('n').textContent = `${eyes.count.name}: ${n}` }, lost: gone => { $('n').textContent = gone ? 'I can\'t see you. Turn me a little.' : 'I can see you.' }, off: why => { eyes?.stop(); eyes = null; $('go').textContent = 'Try again'; $('n').textContent = why }}, {pad: true});
+};
+</script>
+</body>
+</html>
