@@ -46,9 +46,16 @@
   let lastCall = '';
   async function loadDone() {
     try { const r = await (await fetch('/api/one/calls')).json(); for (const c of r.calls || []) for (const x of c.sent || []) done[x.id] = Math.max(done[x.id] || 0, c.at)
-      lastCall = (r.calls || []).slice(-3).flatMap(c => c.said || []).slice(-70).map(x => `${x.who}: ${String(x.text).slice(0, 300)}`).join('\n') } catch {}
+      lastCall = (r.calls || []).filter(c => !(c.said || []).some(x => /^Coach here/.test(x.text))).slice(-3).flatMap(c => c.said || []).slice(-70).map(x => `${x.who}: ${String(x.text).slice(0, 300)}`).join('\n') } catch {}
   }
 
+  // /coach is the health coach alone: its own words and note, none of Unwall's work
+  const COACH = /^\/coach/.test(location.pathname);
+  const coachInstructions = () => `You are Coach, Kamal's health coach, on a live voice call with him while he trains. Not Unwall, not Ramu. Warm, short, plain English, one or two sentences a turn. If he cuts in, stop and answer that. Junk words are noise from the mic, not him. Never invent a fact.
+Work he talks through between sets goes to Claude with ask_claude, in first person with every detail he gave; never say it's done until a note says so. Nothing is sent, paid, deleted or put live from here. If he says bye, call end_call.
+It is ${now()} in India.
+
+${window.chatNote?.('gym')?.text || 'Your training note did not load. Say so in one line and end the call.'}`;
   function instructions(list, today, goals, order, started) {
     const named = (title, l) => l.length ? `\n\n${title}\n${l.map(line).join('\n')}` : '';
     return `You are Unwall, Kamal's right hand, on a relaxed voice call with him. Talk like a close friend who knows his work: warm, short, plain English, one thought at a time. Think for yourself: suggest, push back, answer directly.
@@ -199,7 +206,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
       [r, st] = await Promise.all([
         fetch('/api/one/voice', {method: 'POST'}).then(r => r.json()).catch(() => ({})),
         fetch('/api/one?after=999999999&d=0').then(r => r.json()).catch(() => ({})),
-        window.loadNotes?.(), loadDone(),
+        window.loadNotes?.(), COACH ? null : loadDone(),
         fetch('/aec.wasm').then(r => r.arrayBuffer()).then(b => WebAssembly.compile(b)).then(async module => {
           await ctx.audioWorklet.addModule('/mic-worklet.js');
           node = new AudioWorkletNode(ctx, 'call-mic', {numberOfInputs: 2, processorOptions: {module}});
@@ -214,7 +221,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
     // what Claude can settle without him starts now, so the call never has to bring it up
     const started = list.filter(i => verdict(i)?.kind === 'do' && changed(i) && Date.now() - i.at < 3 * 864e5).slice(0, 3);
     begin = () => started.forEach(i => handOver(verdict(i).do, i.id, true, true));  // once it has really spoken: a call that never connects starts nothing
-    connect(r, instructions(list, window.chatNote?.('today')?.text, st.settings?.goals, st.jorder?.order || [], started));
+    connect(r, COACH ? coachInstructions() : instructions(list, window.chatNote?.('today')?.text, st.settings?.goals, st.jorder?.order || [], started));
   }
 
   let handle = null, setupMsg = null, begin = null;
@@ -227,7 +234,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
     if (sys) setupMsg = {
       model: 'models/' + r.model,
       generationConfig: {responseModalities: ['AUDIO'], speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Aoede'}}}},
-      systemInstruction: {parts: [{text: sys}]}, tools,
+      systemInstruction: {parts: [{text: sys}]}, tools: COACH ? [{functionDeclarations: tools[0].functionDeclarations.filter(f => /^(ask_claude|start_checkins|end_call)$/.test(f.name))}] : tools,
       inputAudioTranscription: {}, outputAudioTranscription: {},
       // long enough that a breath mid-sentence doesn't send half a request to Claude
       realtimeInputConfig: {automaticActivityDetection: {endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', silenceDurationMs: 900}},
@@ -243,7 +250,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
           ws.send(JSON.stringify({realtimeInput: {audio: {mimeType: 'audio/pcm;rate=16000', data: b64(pcm)}}})) };
         tries = 0;
         if (!resumed && carryOn) { carryOn = false; ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: '(The line dropped for a moment and came back. Do not greet again: carry on exactly where you were.)'}]}], turnComplete: true}})) }
-        else if (!resumed) ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: walkedIn ? '(Kamal just walked into the Den. He has not looked at a screen or pressed anything. Greet him by name in one short warm line, then tell him the one thing that matters most right now and start on it.)' : '(Kamal just picked up. Greet him in one short line, then start on what matters most.)'}]}], turnComplete: true}}));
+        else if (!resumed) ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: COACH ? '(Kamal just pressed Start for a workout. No greeting: say your first words from the note now.)' : walkedIn ? '(Kamal just walked into the Den. He has not looked at a screen or pressed anything. Greet him by name in one short warm line, then tell him the one thing that matters most right now and start on it.)' : '(Kamal just picked up. Greet him in one short line, then start on what matters most.)'}]}], turnComplete: true}}));
         clearInterval(timer); timer = setInterval(updates, 1000);
         if (!polling) fetch('/api/one?after=999999999&d=0').then(r => r.json()).then(r => { cursor = r.stream?.at(-1)?.id || (typeof last !== 'undefined' ? last : 0); pollClaude() }).catch(() => pollClaude());
         return;

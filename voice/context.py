@@ -7,6 +7,7 @@ HOME = os.path.expanduser("~")
 UNWALL = "https://unwall.kamalkhatwani69.workers.dev"
 IST = timezone(timedelta(hours=5, minutes=30))
 COACH = f"{HOME}/dev/ramu-kaka/capabilities/call-coach.md"  # personal, so it stays in Ramu Kaka (gitignored), never in this repo
+GYM = f"{HOME}/dev/ramu-kaka/capabilities/gym-coach.md"  # the same, for the Coach page only
 CALENDAR = ("googlecalendar_hyne-value", "kamalkhatwani69@gmail.com")  # personal only, never LinkToAny
 
 
@@ -38,7 +39,8 @@ def main():
     key = open(f"{HOME}/.config/unwall-key").read().strip()
     post = lambda id, text: urllib.request.urlopen(urllib.request.Request(f"{UNWALL}/api/relay/note", json.dumps({"id": id, "note": {"text": text}}).encode(),
                                  {"content-type": "application/json", "authorization": f"Bearer {key}", "user-agent": "unwall-voice/1"}), timeout=20).read()
-    post("coach", open(COACH).read() + right_now() if os.path.exists(COACH) else "")
+    post("coach", open(COACH).read() if os.path.exists(COACH) else "")
+    post("gym", open(GYM).read() + right_now() if os.path.exists(GYM) else "")
     post("today", "\n".join(calendar(datetime.now(IST))) or "- nothing")
 
 

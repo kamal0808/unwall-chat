@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1c1f1a">
+<link rel="icon" href="/icon.svg">
+<title>Coach</title>
+<style>
+:root { --bg: #1c1f1a; --ink: #eef0e8; --muted: #a3a898; --go: #b9d86a; --stop: #e06b5b; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 18px/1.45 system-ui, sans-serif; }
+main { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 40px; padding: 32px; text-align: center; }
+/* read from across the desk, mid-set */
+#says { font-size: clamp(32px, 5.5vw, 84px); line-height: 1.15; font-weight: 600; max-width: 18ch; min-height: 2.3em; text-wrap: balance; }
+#says .hint { color: var(--muted); font-size: .5em; font-weight: 400; }
+#me { font: inherit; font-size: 24px; font-weight: 600; min-width: 220px; min-height: 72px; padding: 16px 40px; border: 0; border-radius: 999px; background: var(--go); color: #1c1f1a; cursor: pointer; }
+#me:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+body.oncall #me { background: var(--stop); }
+#me.ringing { opacity: .6; }
+</style>
+</head>
+<body>
+<main>
+  <div id="says" role="status" aria-live="polite">Ready when you are.</div>
+  <button id="me">Start</button>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const KEY = (() => { try { return localStorage.getItem('unwall-key') || '' } catch { return '' } })();
+const rawFetch = window.fetch.bind(window);
+window.fetch = (u, o = {}) => rawFetch(u, {...o, headers: {...(o.headers || {}), authorization: `Bearer ${KEY}`}}).then(r => { if (r.status === 401) say('Locked. Open Unwall once on this device first.'); return r });
+const post = (u, b) => fetch(u, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)});
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+let sayTimer;
+const say = (html, ms) => { clearTimeout(sayTimer); $('says').innerHTML = html; if (ms) sayTimer = setTimeout(() => $('says').textContent = 'Ready when you are.', ms) };
+const mood = () => {};
+// Coach has no chats and no work list: call.js asks for them, and here there are none
+const queue = () => [], threads = {}, deskById = () => null, jump = () => {};
+let notes = {};
+window.loadNotes = async () => { notes = (await (await fetch('/api/one/notes')).json().catch(() => ({}))).notes || notes };
+window.chatNote = id => notes[id];
+new MutationObserver(() => $('me').textContent = document.body.classList.contains('oncall') ? 'Stop' : 'Start').observe(document.body, {attributes: true, attributeFilter: ['class']});
+$('me').onclick = () => window.callOn() ? window.endCall() : window.startCall();
+</script>
+<script src="/call.js"></script>
+</body>
+</html>
