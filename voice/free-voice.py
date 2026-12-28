@@ -20,6 +20,9 @@ KD = os.path.join(HOME, ".cache/pipecat/kokoro-onnx")
 TTS = Kokoro(glob.glob(KD + "/*.onnx")[0], glob.glob(KD + "/*.bin")[0])
 STT = Transcriber(*get_model_for_language("en", string_to_model_arch("small-streaming")))
 LLM = anthropic.AsyncAnthropic()
+# loading Silero took 28 s on a busy mini and froze every call: load it once, and give each call a fresh state
+VAD = SileroVADAnalyzer(params=VADParams(confidence=0.7, start_secs=0.2, stop_secs=0.7, min_volume=0.5))
+VAD.set_sample_rate(16000)
 SENTENCE = re.compile(r"(.+?[.!?])(\s+|$)", re.S)
 
 
@@ -56,8 +59,9 @@ class Call:
         self.ws, self.history, self.system, self.tools = ws, [], "", []
         self.reply = None  # the task speaking now
         self.waiting = {}  # tool call id -> future
-        self.vad = SileroVADAnalyzer(params=VADParams(confidence=0.7, start_secs=0.2, stop_secs=0.7, min_volume=0.5))
-        self.vad.set_sample_rate(16000)
+        self.later = []  # notes that came while speaking: added after, since the history before a reply must not change
+        self.vad = VAD  # shortcut: one call at a time; a second caller would share its state
+        self.vad.set_sample_rate(16000)  # resets its buffers
         self.heard, self.pre, self.state = bytearray(), bytearray(), VADState.QUIET
 
     async def send(self, m):
@@ -72,10 +76,17 @@ class Call:
     async def interrupt(self):
         if self.reply and not self.reply.done():
             self.reply.cancel()
+            await asyncio.gather(self.reply, return_exceptions=True)  # let it write what he heard before his words go in
             await self.send({"serverContent": {"interrupted": True}})
 
     def answer(self):
-        self.reply = asyncio.create_task(self.respond())
+        self.reply = asyncio.create_task(self.replies())
+
+    async def replies(self):
+        await self.respond()
+        while self.later:
+            self.user("\n".join(self.later)); self.later.clear()
+            await self.respond()
 
     async def respond(self):
         said = []
@@ -92,6 +103,8 @@ class Call:
                     if buf.strip():
                         await self.say(buf.strip()); said.append(buf)
                     msg = await s.get_final_message()
+                if not any(b.type in ("text", "tool_use") for b in msg.content):
+                    break  # it chose to stay quiet; an empty turn in the history is refused later
                 self.history.append({"role": "assistant", "content": [b.model_dump(exclude_none=True) for b in msg.content]})
                 calls = [b for b in msg.content if b.type == "tool_use"]
                 if not calls:
@@ -115,6 +128,13 @@ class Call:
             raise
         except Exception as e:
             print("reply:", repr(e)[:300], flush=True)
+            if "bound to a different conversation" in str(e):  # every later turn would fail too: go on without the old thinking
+                for h in self.history:
+                    h["content"] = [b for b in h["content"] if b.get("type") not in ("thinking", "redacted_thinking")]
+                self.history = [h for h in self.history if h["content"]]
+                return await self.respond()
+            if not isinstance(e, websockets.ConnectionClosed):
+                await self.say("Sorry, I lost that. Say it once more.")  # never leave him talking to nobody
             await self.send({"serverContent": {"turnComplete": True}})
 
     async def say(self, text):
@@ -138,6 +158,9 @@ class Call:
             if text:
                 await self.send({"serverContent": {"inputTranscription": {"text": text}}})
                 await self.interrupt()
+                for t in self.later:
+                    self.user(t)
+                self.later.clear()
                 self.user(text)
                 self.answer()
         self.state = st
@@ -156,9 +179,13 @@ class Call:
                 await self.audio(base64.b64decode(m["realtimeInput"]["audio"]["data"]))
             elif "clientContent" in m:
                 c = m["clientContent"]
-                for t in c.get("turns") or []:
-                    self.user("".join(p.get("text", "") for p in t.get("parts", [])))
-                if c.get("turnComplete") and not (self.reply and not self.reply.done()):
+                texts = ["".join(p.get("text", "") for p in t.get("parts", [])) for t in c.get("turns") or []]
+                if self.reply and not self.reply.done():
+                    self.later += texts
+                    continue
+                for t in texts:
+                    self.user(t)
+                if c.get("turnComplete"):
                     self.answer()
             elif "toolResponse" in m:
                 for r in m["toolResponse"].get("functionResponses") or []:

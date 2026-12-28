@@ -30,7 +30,10 @@ def right_now():
     """When he last ate and smoked, from his own records, so the call doesn't have to ask."""
     code = ("import ramu_care as c; f = c.facts(); "
             "print('\\n'.join(f'- {n}: ' + (f'{f[k]:%H:%M on %d %b}, {c._ago(f[\"now\"] - f[k])} ago' if f[k] else 'unknown') "
-            "for k, n in (('woke', 'woke up'), ('ate', 'last ate'), ('smoked', 'last cigarette on record'))))")
+            "for k, n in (('woke', 'woke up'), ('ate', 'last ate'), ('smoked', 'last cigarette on record')))); "
+            "from datetime import timedelta as t; "
+            "print('- So start: ' + ('food first, no sets' if f['woke'] and (not f['ate'] or f['ate'] < f['woke']) else "
+            "'round one without weights' if f['smoked'] and f['now'] - f['smoked'] < t(minutes=30) else 'with weights'))")
     out = subprocess.run(["python3", "-c", code], cwd=f"{HOME}/dev/ramu-kaka", capture_output=True, text=True, timeout=60).stdout.strip()
     return f"\n\nRight now (as of {datetime.now(IST):%H:%M}; he may have eaten or smoked since without it being recorded):\n{out or '- unknown'}\n"
 
