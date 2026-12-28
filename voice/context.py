@@ -25,11 +25,20 @@ def calendar(now):
     return rows
 
 
+def right_now():
+    """When he last ate and smoked, from his own records, so the call doesn't have to ask."""
+    code = ("import ramu_care as c; f = c.facts(); "
+            "print('\\n'.join(f'- {n}: ' + (f'{f[k]:%H:%M on %d %b}, {c._ago(f[\"now\"] - f[k])} ago' if f[k] else 'unknown') "
+            "for k, n in (('woke', 'woke up'), ('ate', 'last ate'), ('smoked', 'last cigarette on record'))))")
+    out = subprocess.run(["python3", "-c", code], cwd=f"{HOME}/dev/ramu-kaka", capture_output=True, text=True, timeout=60).stdout.strip()
+    return f"\n\nRight now (as of {datetime.now(IST):%H:%M}; he may have eaten or smoked since without it being recorded):\n{out or '- unknown'}\n"
+
+
 def main():
     key = open(f"{HOME}/.config/unwall-key").read().strip()
     post = lambda id, text: urllib.request.urlopen(urllib.request.Request(f"{UNWALL}/api/relay/note", json.dumps({"id": id, "note": {"text": text}}).encode(),
                                  {"content-type": "application/json", "authorization": f"Bearer {key}", "user-agent": "unwall-voice/1"}), timeout=20).read()
-    post("coach", open(COACH).read() if os.path.exists(COACH) else "")
+    post("coach", open(COACH).read() + right_now() if os.path.exists(COACH) else "")
     post("today", "\n".join(calendar(datetime.now(IST))) or "- nothing")
 
 
