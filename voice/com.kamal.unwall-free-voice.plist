@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.kamal.unwall-free-voice</string>
+  <key>ProgramArguments</key><array>
+    <string>/Users/kamal/.claude/plugins/cache/softcery/voice-relay/0.1.0/.venv/bin/python</string>
+    <string>/Users/kamal/dev/unwall-voice/free-voice.py</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/kamal/dev/unwall-voice</string>
+  <key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/Users/kamal/Library/Logs/unwall-free-voice.log</string>
+  <key>StandardErrorPath</key><string>/Users/kamal/Library/Logs/unwall-free-voice.log</string>
+</dict></plist>

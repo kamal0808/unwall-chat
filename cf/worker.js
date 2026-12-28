@@ -99,12 +99,12 @@ export default {
     }
     // a live voice call with the mascot: the browser talks to Gemini Live with a one-use token, never the key
     if (url.pathname === '/api/one/voice' && req.method === 'POST') {
-      if (!env.GEMINI_API_KEY) return json({error: 'no voice key yet'}, 503);
+      if (!env.GEMINI_API_KEY) return env.FREE_VOICE ? json({free: env.FREE_VOICE}) : json({error: 'no voice key yet'}, 503);
       const now = Date.now(), iso = ms => new Date(now + ms).toISOString();
       const r = await fetch('https://generativelanguage.googleapis.com/v1alpha/auth_tokens', {method: 'POST', headers: {'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY},
         body: JSON.stringify({uses: 1, expireTime: iso(30 * 60e3), newSessionExpireTime: iso(2 * 60e3)})});
       const t = await r.json().catch(() => ({}));
-      return t.name ? json({token: t.name, model: env.GEMINI_LIVE_MODEL || 'gemini-3.8-live'}) : json({error: 'token failed', status: r.status}, 502);
+      return t.name ? json({token: t.name, model: env.GEMINI_LIVE_MODEL || 'gemini-3.8-live', free: env.FREE_VOICE || null}) : json({error: 'token failed', status: r.status}, 502);
     }
     // free voice for calls: Cloudflare's own text-to-speech, so calls don't need Gemini
     if (url.pathname === '/api/one/speak' && req.method === 'POST') {
