@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1c1f1a">
+<link rel="icon" href="/icon.svg">
+<title>Coach</title>
+<style>
+:root { --bg: #1c1f1a; --ink: #eef0e8; --muted: #a3a898; --go: #b9d86a; --stop: #e06b5b; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 18px/1.45 system-ui, sans-serif; }
+main { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 40px; padding: 32px; text-align: center; }
+/* read from across the desk, mid-set */
+#says { font-size: clamp(32px, 5.5vw, 84px); line-height: 1.15; font-weight: 600; max-width: 18ch; min-height: 2.3em; text-wrap: balance; }
+#says .hint { color: var(--muted); font-size: .5em; font-weight: 400; }
+#move { display: grid; justify-items: center; gap: 20px; }
+#move[hidden] { display: none; }
+#move h1 { margin: 0; font-size: clamp(32px, 5vw, 72px); line-height: 1.1; }
+#move h1 b { color: var(--go); }
+#move div { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+#move p { margin: 0; font-size: clamp(20px, 2.4vw, 34px); font-weight: 600; }
+#move figure { margin: 0; }
+#move img { display: block; width: 100%; max-width: 620px; max-height: 50vh; aspect-ratio: 3/2; object-fit: cover; border-radius: 16px; }
+#move figcaption { margin-top: 12px; font-size: clamp(20px, 2.4vw, 34px); font-weight: 600; }
+body.moving main { gap: 24px; }
+body.moving #says { font-size: clamp(18px, 1.8vw, 26px); font-weight: 400; color: var(--muted); max-width: 40ch; min-height: 2.4em; }
+#eye { position: fixed; right: 20px; bottom: 20px; display: grid; gap: 10px; width: min(18vw, 220px); }
+#eye canvas { display: block; width: 100%; border-radius: 12px; }
+#seen { margin: 0; min-height: 1.4em; color: var(--go); font-size: clamp(18px, 2vw, 28px); font-weight: 600; }
+#eye[hidden], #seen[hidden] { display: none; }
+#me { font: inherit; font-size: 24px; font-weight: 600; min-width: 220px; min-height: 72px; padding: 16px 40px; border: 0; border-radius: 999px; background: var(--go); color: #1c1f1a; cursor: pointer; }
+#me:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+body.oncall #me { background: var(--stop); }
+#me.ringing { opacity: .6; }
+</style>
+</head>
+<body>
+<main>
+  <section id="move" hidden></section>
+  <p id="seen" role="status" hidden></p>
+  <div id="says" role="status" aria-live="polite">Ready when you are.</div>
+  <button id="me">Start</button>
+</main>
+<div id="eye" hidden aria-label="What Coach's cameras see"></div>
+<script>
+const $ = id => document.getElementById(id);
+const KEY = (() => { try { return localStorage.getItem('unwall-key') || '' } catch { return '' } })();
+const rawFetch = window.fetch.bind(window);
+window.fetch = (u, o = {}) => rawFetch(u, {...o, headers: {...(o.headers || {}), authorization: `Bearer ${KEY}`}}).then(r => { if (r.status === 401) say('Locked. Open Unwall once on this device first.'); return r });
+const post = (u, b) => fetch(u, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(b)});
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+// photos: github.com/yuhonas/free-exercise-db (public domain), pinned to one commit
+const PHOTOS = 'https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@a304abf2afcf2d2e89db658431f2a1ae52b5ebf1/exercises/';
+// what Coach says -> title, reps, photo folder, [photo, words] for the start and the move
+const MOVES = [
+  [/shoulder press|overhead press/i, 'Shoulder press', 10, 'Standing_Dumbbell_Press', [0, 'Stand, hands at shoulders'], [1, 'Push up']],
+  [/curls?\b/i, 'Curl', 10, 'Hammer_Curls', [0, 'Stand, arms down'], [1, 'Bend elbows, thumbs up']],
+  [/\brow\b(?=[\s,.:]*(ten|10))/i, 'Row', 10, 'Bent_Over_Two-Dumbbell_Row', [0, 'Lean forward, back flat'], [1, 'Pull elbows back']],
+  [/(?<!air )squats?\b/i, 'Squat', 12, 'Dumbbell_Squat', [0, 'Stand tall'], [1, 'Sit down low, then stand']],
+  [/arm circles?/i, 'Arm circles', 20, 'Arm_Circles', [0, 'Arms out to the sides'], [1, 'Draw small circles']],
+  [/air squats?/i, 'Squat, no weights', 12, 'Bodyweight_Squat', [0, 'Stand tall'], [1, 'Sit down low, then stand']],
+  [/side raises?|lateral raises?/i, 'Side raise', 10, 'Side_Lateral_Raise', [0, 'Stand, arms down'], [1, 'Lift out to the sides']],
+];
+// the weight he should have in each hand, drawn because "4 kilos" alone made him ask
+const PLATES = `<h1>4 kg <b>in each hand</b></h1><svg viewBox="0 0 600 220" role="img" aria-label="One 2 kg plate on each side of each dumbbell" style="width:min(80vw,760px)">
+<rect x="60" y="98" width="480" height="24" rx="12" fill="#a3a898"/><rect x="130" y="30" width="60" height="160" rx="14" fill="#b9d86a"/><rect x="410" y="30" width="60" height="160" rx="14" fill="#b9d86a"/>
+<g fill="#1c1f1a" font-size="30" font-weight="700" text-anchor="middle"><text x="160" y="120">2 kg</text><text x="440" y="120">2 kg</text></g></svg><p>One 2 kg plate on each side. Same on the other dumbbell.</p>`;
+const photo = (folder, n) => `${PHOTOS}${folder}/${n}.jpg`;
+MOVES.forEach(([, , , folder]) => [0, 1].forEach(n => { new Image().src = photo(folder, n) }));
+const lastSaid = (re, text) => [...text.matchAll(new RegExp(re, 'gi'))].pop()?.index ?? -1;
+// the move he hears is the move he sees; it stays up until Coach names another
+const showMove = text => {
+  const m = MOVES.map(x => [lastSaid(x[0], text), x]).filter(([i]) => i >= 0).sort((a, b) => b[0] - a[0])[0]?.[1];
+  if (!m && /(2|two).?(kg|kilo)/i.test(text) && !$('move').dataset.now) {
+    $('move').dataset.now = 'plates'; $('move').innerHTML = PLATES; $('move').hidden = false; document.body.classList.add('moving');
+  }
+  if (!m || $('move').dataset.now === m[1]) return;
+  const [, name, reps, folder, ...steps] = m;
+  $('move').dataset.now = name;
+  $('move').innerHTML = `<h1>${name} <b id="reps">× ${reps}</b></h1><div>${steps.map(([n, words], i) => `<figure><img src="${photo(folder, n)}" alt="" onerror="this.remove()"><figcaption>${i + 1}. ${words}</figcaption></figure>`).join('')}</div>`;
+  $('move').hidden = false; document.body.classList.add('moving');
+  goal = reps; told = ''; eyes?.move(name);
+};
+const clearMove = () => { $('move').hidden = true; delete $('move').dataset.now; document.body.classList.remove('moving') };
+// the camera counts on this device; Coach gets the number as text (watch.js)
+let eyes = null, goal = 0, watching = false, told = ''; // told: the set Coach already heard is finished
+const seen = text => { $('seen').textContent = text; $('seen').hidden = !text };
+const openEyes = async () => { watching = true; const {watch} = await import('/watch.js').catch(() => ({})); if (!watch || !watching) return;
+  eyes = watch($('eye'), {
+    count: n => { $('reps').textContent = `${n} / ${goal}`; if (n >= goal && told !== $('move').dataset.now) { told = $('move').dataset.now; window.tellCall(`(Camera: he just finished ${n} of ${goal}, ${eyes.count.name}. React in a few words and take up his work again. The next set comes at its own nudge.)`) } },
+    lost: gone => seen(gone ? 'No camera can see your arms. Move a little.' : ''),
+    pad: here => { if (here) { seen('The Pad is watching too.'); setTimeout(() => /Pad/.test($('seen').textContent) && seen(''), 4000) } },
+    off: why => { seen(why); tell('(The laptop cameras are off. Unless a Camera note gives you a count, ask him how many he did.)') } });
+  $('eye').hidden = false; const now = $('move').dataset.now; if (now && now !== 'plates') eyes.move(now) };
+const closeEyes = () => { watching = false; eyes?.stop(); eyes = null; $('eye').hidden = true; seen('') };
+let tell = () => {};
+let sayTimer;
+const say = (html, ms) => { if (window.callOn?.() && !html.startsWith('<')) showMove(html); clearTimeout(sayTimer); $('says').innerHTML = html; if (ms) sayTimer = setTimeout(() => $('says').textContent = 'Ready when you are.', ms) };
+const mood = () => {};
+// Coach has no chats and no work list: call.js asks for them, and here there are none
+const queue = () => [], threads = {}, deskById = () => null, jump = () => {};
+let notes = {};
+window.loadNotes = async () => { notes = (await (await fetch('/api/one/notes')).json().catch(() => ({}))).notes || notes };
+window.chatNote = id => notes[id];
+let tried = false; // one camera try per call
+new MutationObserver(() => { const on = document.body.classList.contains('oncall'); $('me').textContent = on ? 'Stop' : 'Start'; if (on && !watching && !tried) { tried = true; openEyes() } if (!on) { tried = false; if (watching) closeEyes(); if (!$('move').hidden) clearMove() } }).observe(document.body, {attributes: true, attributeFilter: ['class']});
+$('me').onclick = () => window.callOn() ? window.endCall() : window.startCall();
+</script>
+<script src="/call.js"></script>
+<script>
+// every nudge carries what the camera has counted, so Coach never has to ask
+tell = window.tellCall;
+window.tellCall = text => tell(eyes?.count && !text.startsWith('(Camera') ? `${text} (Camera count so far: ${eyes.count.name}, ${eyes.count.n} of ${goal}.)` : text);
+</script>
+</body>
+</html>

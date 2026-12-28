@@ -1,5 +1,5 @@
-# canvas
-Status (2026-12-09): live, PR kamal0808/unwall-chat#16 open. Latest: calls with no waiting (unwall-tasks#58).
-For: canvas + voice calls. Flux live hearing, fillers, streamed voice, talk-over, queue Unwall drives.
-Test: /canvas, tap the mascot, talk. `node tools/call-test.mjs "phrase"` times every wait; `tools/brain-test.py` dry-runs the brain.
-Blocked: voice brain needs a working Claude account (plan limit hit) or VOICE_ANTHROPIC_API_KEY in ~/.config/unwall/env.
+# coach-note
+
+Status: live; PR 20 open. Same as live as of 28 Dec 2026 (kamal/canvas merged in).
+Calls follow a private note (`coach`) and time minute check-ins; `/coach` is the health coach alone, with its own note (`gym`). Task topc-social/unwall-tasks#80.
+Test: open /coach, press Start; it should speak its first line within about 5 seconds and nudge each minute.

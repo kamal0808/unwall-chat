@@ -99,12 +99,12 @@ export default {
     }
     // a live voice call with the mascot: the browser talks to Gemini Live with a one-use token, never the key
     if (url.pathname === '/api/one/voice' && req.method === 'POST') {
-      if (!env.GEMINI_API_KEY) return json({error: 'no voice key yet'}, 503);
+      if (!env.GEMINI_API_KEY) return env.FREE_VOICE ? json({free: env.FREE_VOICE}) : json({error: 'no voice key yet'}, 503);
       const now = Date.now(), iso = ms => new Date(now + ms).toISOString();
       const r = await fetch('https://generativelanguage.googleapis.com/v1alpha/auth_tokens', {method: 'POST', headers: {'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY},
         body: JSON.stringify({uses: 1, expireTime: iso(30 * 60e3), newSessionExpireTime: iso(2 * 60e3)})});
       const t = await r.json().catch(() => ({}));
-      return t.name ? json({token: t.name, model: env.GEMINI_LIVE_MODEL || 'gemini-3.8-live'}) : json({error: 'token failed', status: r.status}, 502);
+      return t.name ? json({token: t.name, model: env.GEMINI_LIVE_MODEL || 'gemini-3.8-live', free: env.FREE_VOICE || null}) : json({error: 'token failed', status: r.status}, 502);
     }
     // free voice for calls: Cloudflare's own text-to-speech, so calls don't need Gemini
     if (url.pathname === '/api/one/speak' && req.method === 'POST') {
@@ -133,7 +133,7 @@ export default {
       const id = r?.ok ? (await r.text()).match(/"videoId":"([\w-]{11})"/)?.[1] : null;
       return id ? json({id}) : json({error: 'none found'}, 404);
     }
-    return env.BOX.get(env.BOX.idFromName('kamal')).fetch(req);
+    return env.BOX.get(env.BOX.idFromName(url.pathname === '/api/one/eyes' ? 'eyes' : 'kamal')).fetch(req);
   },
 };
 
@@ -195,6 +195,13 @@ export class Box extends DurableObject {
       const {id, note} = await body();
       if (!/^[\w-]+$/.test(id || '') || !note || typeof note !== 'object') return json({error: 'bad note'}, 400);
       await this.ctx.storage.put('note:' + id, note); return json({ok: true});
+    }
+    // the Coach page and the Pad's camera page share the set and the count; kept in memory only, never a picture
+    if (p === '/api/one/eyes' && req.method === 'POST') {
+      const b = await body(), e = this.eyes ||= {move: '', id: 0, coachAt: 0, pad: null, padAt: 0}, now = Date.now();
+      if (b.pad) { e.pad = {id: Number(b.pad.id) || 0, n: Number(b.pad.n) || 0, sees: !!b.pad.sees}; e.padAt = now }
+      else { e.move = String(b.move || '').slice(0, 40); e.id = Number(b.id) || 0; e.coachAt = now }
+      return json({move: e.move, id: e.id, coach: now - e.coachAt < 5000, pad: now - e.padAt < 5000 ? e.pad : null});
     }
     // call records: what each voice call sent where, so the next call picks up after it
     if (p === '/api/one/calls' && req.method === 'POST') {

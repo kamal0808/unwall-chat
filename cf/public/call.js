@@ -46,12 +46,23 @@
   let lastCall = '';
   async function loadDone() {
     try { const r = await (await fetch('/api/one/calls')).json(); for (const c of r.calls || []) for (const x of c.sent || []) done[x.id] = Math.max(done[x.id] || 0, c.at)
-      lastCall = (r.calls || []).slice(-3).flatMap(c => c.said || []).slice(-70).map(x => `${x.who}: ${String(x.text).slice(0, 300)}`).join('\n') } catch {}
+      lastCall = (r.calls || []).filter(c => !(c.said || []).some(x => /^Coach here/.test(x.text))).slice(-3).flatMap(c => c.said || []).slice(-70).map(x => `${x.who}: ${String(x.text).slice(0, 300)}`).join('\n') } catch {}
   }
 
+  // /coach is the health coach alone: its own words and note, none of Unwall's work
+  const COACH = /^\/coach/.test(location.pathname);
+  const coachInstructions = () => `You are Coach, Kamal's health coach, on a live voice call with him while he trains. Not Unwall, not Ramu. Warm, short, plain English, one or two sentences a turn. If he cuts in, stop and answer that. Junk words are noise from the mic, not him. Never invent a fact.
+Work he talks through between sets goes to Claude with ask_claude, in first person with every detail he gave; never say it's done until a note says so. Nothing is sent, paid, deleted or put live from here. If he says bye, call end_call.
+It is ${now()} in India.
+
+${window.chatNote?.('gym')?.text || 'Your training note did not load. Say so in one line and end the call.'}`;
   function instructions(list, today, goals, order, started) {
     const named = (title, l) => l.length ? `\n\n${title}\n${l.map(line).join('\n')}` : '';
     return `You are Unwall, Kamal's right hand, on a relaxed voice call with him. Talk like a close friend who knows his work: warm, short, plain English, one thought at a time. Think for yourself: suggest, push back, answer directly.
+
+When he tells you something he lived
+- Be curious, like a friend who wants every detail: ask what happened next, one short question at a time, about what he just said. No sympathy lines, no judging, no summing up, no "that's frustrating". Never steer back to work or a waiting chat until he says he's done.
+- These stories are what TOPC and Ideato are built from. When he's done, call ask_claude with own: true and the whole story in his own words, asking Claude to keep it in the right brain and, as his rules say, turn a problem into an idea on Ideato or a WTF rant draft. Tell him in half a sentence that it's saved.
 
 You decide; he doesn't manage you
 - His time is the scarcest thing there is. Before any question, ask yourself: could I look this up, or pick the best option and undo it later? Then do that (search_brain, read_chat, the web, ask_claude with own: true) and tell him in half a sentence what you picked. "I went with the loud alarm, easy to change" beats "which one would you like?".
@@ -62,9 +73,11 @@ You decide; he doesn't manage you
 - Never ask the same thing twice. If he didn't answer or brushed it off, drop it. Most of your turns end in a statement, not a question.
 
 How you work
+- You never do work yourself: never say "I'm connecting", "I'm checking" or "I'm keeping an eye on". Only after ask_claude returns, say Claude is on it.
 - You hold the conversation. Claude works behind you, on his Macs, with all his tools. The moment he wants something made, changed, checked or found, call ask_claude and carry on talking in the same breath. Never wait for it, never go silent, never say it's done until its result says so. Never say something can't be done or that he must do it himself.
 - Results arrive as notes. At the next pause, give him the gist in a sentence or two. If he asks how the work is going, call claude_work.
 - What TOPC decided, is or knows: call search_brain. More about one chat: read_chat. Anything current in the world: search the web. Answer from what you find; if none of it knows, ask_claude. Never invent a fact, name, number or link.
+- Don't open with something from the last call that was already handed to Claude; its result will come as a note.
 - You lead: after the greeting, start straight on the one thing that most needs him, by his list for today, his priorities and the hour. When it's settled, take the next yourself. When nothing is left that needs him, say so in one line and let him be. If he brings up something else, go with him. If he says something is done, wrong or not a priority, believe him, drop it, and pass that on with ask_claude.
 - What he decides about a chat goes straight to ask_claude with that chat's id, in first person, with every decision and reason he gave. Don't read it back for approval unless it is one of the things that need his clear yes.
 
@@ -81,14 +94,15 @@ Talking
 - If he says bye, call end_call.
 
 His screen
+- Every turn about something with content shows it: call show_visual or show_chat in that same turn. When he asks for his instructions or rules to Claude, call show_his_rules.
 - When you move to a chat, call show_chat. Anything with structure (numbers, steps, options, a comparison) or better seen than told, put up with show_visual and talk about it in a sentence. Never say something is on his screen unless you put it there in that turn.
 
-It is ${now()} in India. Warn him 10 minutes before anything on his calendar.
+${window.chatNote?.('rules')?.text ? 'His own instructions to Claude. Talk to him by these too, wherever they fit a voice call (the parts about tools, repos and files are for Claude, not you):\n' + window.chatNote('rules').text + '\n\n' : ''}It is ${now()} in India. Warn him 10 minutes before anything on his calendar.
 His calendar, today and tomorrow:
 ${today || '(not loaded)'}
 His goals: ${goals || '(not set)'}
 His project priority, most important first: ${order.join(', ') || '(not set)'}
-
+${window.chatNote?.('coach')?.text ? '\nCoaching. When he brings up what this covers, it beats everything above: follow it, leave work for later and never mix the two:\n' + window.chatNote('coach').text + '\n' : ''}
 ${window.chatNote?.('brief')?.three ? 'His own list for today, in order (this beats the project priority):\n' + window.chatNote('brief').three + '\n\n' : ''}${lastCall ? 'What was said on his last calls. His word there beats the list below: never bring back anything he said is done, wrong or not a priority.\n' + lastCall + '\n\n' : ''}These need him, most important first (it can be out of date):
 ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('These you settle yourself. Never ask him about them; a passing word at most:' + (started.length ? ` (already started as this call began: ${started.map(i => i.title).join(', ')})` : ''), list.filter(i => verdict(i)?.kind === 'do'))}${named('Client work. Details stay with Claude and go on his screen: when he names it, call ask_claude for where it stands and what is next, and go on talking:', list.filter(i => i.client))}${named('News only, for when he asks:', list.filter(i => verdict(i)?.kind === 'none'))}${named('Not sorted yet. Use read_chat before saying anything about one:', list.filter(i => !i.client && !verdict(i)))}`;
   }
@@ -105,6 +119,8 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
       items: {type: 'ARRAY', description: 'stats: {label, value}; bars: {label, value}; steps: {text, done}', items: {type: 'OBJECT', properties: {label: {type: 'STRING'}, value: {type: 'STRING'}, text: {type: 'STRING'}, done: {type: 'BOOLEAN'}}}}, text: {type: 'STRING'}}, required: ['kind']}},
     {name: 'show_chat', description: "Put a chat's state, open questions, screenshots and links on his screen. Call it whenever you start talking about a chat.", parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}, about: {type: 'STRING', description: 'the open question you are on now, if any'}}, required: ['id']}},
     {name: 'open_chat', description: 'Show one chat on his screen.', parameters: {type: 'OBJECT', properties: {id: {type: 'STRING'}}, required: ['id']}},
+    {name: 'show_his_rules', description: 'Put his own instructions to Claude on his screen.', parameters: {type: 'OBJECT', properties: {}}},
+    {name: 'start_checkins', description: 'Time a guided exercise: you get a nudge once a minute for that many minutes, so you can ask for a fresh rating. 0 minutes stops it.', parameters: {type: 'OBJECT', properties: {minutes: {type: 'NUMBER'}, ask: {type: 'STRING', description: 'what to ask him at each nudge'}}, required: ['minutes']}},
     {name: 'end_call', description: 'End the call.', parameters: {type: 'OBJECT', properties: {}}},
   ]}, {googleSearch: {}}];
 
@@ -160,6 +176,9 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
     else if (fc.name === 'show_chat') response = (await window.showChat?.(a.id, a.about)) ? {ok: true, shown: isClient(a.id) ? '(client work: on his screen only)' : window.chatNote?.(a.id) || null} : {ok: false, error: 'unknown chat id'};
     else if (fc.name === 'read_chat') response = isClient(a.id) ? {error: 'client work: use ask_claude with this id'} : known ? {history: (await turnsOf(a.id, 30)).slice(-14000)} : {error: 'unknown chat id'};
     else if (fc.name === 'open_chat') { const x = queue().find(x => x.desk === a.id || x.thread === a.id); if (x) jump(x); else response = {ok: false, error: 'not found'} }
+    else if (fc.name === 'show_his_rules') { const t = window.chatNote?.('rules')?.text; response = t ? await window.showVisual?.({kind: 'text', title: 'Your instructions to Claude', text: t}) || {ok: true} : {ok: false, error: 'not loaded; use ask_claude'} }
+    else if (fc.name === 'start_checkins') { checkins.forEach(clearTimeout); const n = Math.min(Math.max(Math.round(+a.minutes) || 0, 0), 15)
+      checkins = Array.from({length: n}, (_, i) => setTimeout(() => window.tellCall(`(Minute ${i + 1} of ${n} is up${i + 1 === n ? ', the last one' : ''}. ${a.ask || 'Ask him for his number now.'} Keep it to one or two short lines.)`), (i + 1) * 60000)); response = {ok: true, minutes: n} }
     else if (fc.name === 'end_call') setTimeout(() => endCall(), 1500);
     ws?.send(JSON.stringify({toolResponse: {functionResponses: [{id: fc.id, name: fc.name, response}]}}));
   }
@@ -187,7 +206,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
       [r, st] = await Promise.all([
         fetch('/api/one/voice', {method: 'POST'}).then(r => r.json()).catch(() => ({})),
         fetch('/api/one?after=999999999&d=0').then(r => r.json()).catch(() => ({})),
-        window.loadNotes?.(), loadDone(),
+        window.loadNotes?.(), COACH ? null : loadDone(),
         fetch('/aec.wasm').then(r => r.arrayBuffer()).then(b => WebAssembly.compile(b)).then(async module => {
           await ctx.audioWorklet.addModule('/mic-worklet.js');
           node = new AudioWorkletNode(ctx, 'call-mic', {numberOfInputs: 2, processorOptions: {module}});
@@ -195,24 +214,27 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
         }),
       ]);
     } catch (e) { console.error(e); return off("Couldn't start the call. Reload the page and try again.") }
-    if (!r.token) return off(r.error === 'no voice key yet' ? 'Voice calls need a Gemini key on Unwall first.' : "Couldn't start the call. Try again.");
+    if (!r.token && !r.free) return off(r.error === 'no voice key yet' ? 'Voice calls need a Gemini key on Unwall first.' : "Couldn't start the call. Try again.");
     const changed = i => (deskById(i.id)?.active || threads[i.id]?.at || 0) > (done[i.id] || 0) || !done[i.id];
     const list = [...items().filter(changed), ...items().filter(i => !changed(i)).map(i => ({...i, what: '(already briefed on an earlier call; nothing new since) ' + i.what}))];
     told = new Set(list.map(i => i.id + '|' + verdict(i)?.say)); record = {at: Date.now(), sent: [], said: []}; timeNoted = Date.now(); watching = {}; jobs = [];
     // what Claude can settle without him starts now, so the call never has to bring it up
     const started = list.filter(i => verdict(i)?.kind === 'do' && changed(i) && Date.now() - i.at < 3 * 864e5).slice(0, 3);
     begin = () => started.forEach(i => handOver(verdict(i).do, i.id, true, true));  // once it has really spoken: a call that never connects starts nothing
-    connect(r, instructions(list, window.chatNote?.('today')?.text, st.settings?.goals, st.jorder?.order || [], started));
+    connect(r, COACH ? coachInstructions() : instructions(list, window.chatNote?.('today')?.text, st.settings?.goals, st.jorder?.order || [], started));
   }
 
   let handle = null, setupMsg = null, begin = null;
   function connect(r, sys) {
-    ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=' + encodeURIComponent(r.token));
+    // the free voice on the mini (voice/free-voice.py) first; Gemini only when the mini can't be reached
+    ws = new WebSocket(r.free || 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=' + encodeURIComponent(r.token));
+    let ready = false;
+    if (r.free) { const w = ws; setTimeout(() => { if (!ready && ws === w) { w.onclose = null; try { w.close() } catch {} ws = null; r.token ? connect({...r, free: null}, sys) : endCall(true) } }, 6000) }
     const resumed = !!handle;
     if (sys) setupMsg = {
       model: 'models/' + r.model,
       generationConfig: {responseModalities: ['AUDIO'], speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Aoede'}}}},
-      systemInstruction: {parts: [{text: sys}]}, tools,
+      systemInstruction: {parts: [{text: sys}]}, tools: COACH ? [{functionDeclarations: tools[0].functionDeclarations.filter(f => /^(ask_claude|start_checkins|end_call)$/.test(f.name))}] : tools,
       inputAudioTranscription: {}, outputAudioTranscription: {},
       // long enough that a breath mid-sentence doesn't send half a request to Claude
       realtimeInputConfig: {automaticActivityDetection: {endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', silenceDurationMs: 900}},
@@ -221,14 +243,14 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
     ws.onopen = () => ws.send(JSON.stringify({setup: {...setupMsg, sessionResumption: handle ? {handle} : {}}}));
     ws.onmessage = async ev => {
       const m = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text());
-      if (m.setupComplete) {
+      if (m.setupComplete) { ready = true;
         $('me').classList.remove('ringing'); document.body.classList.add('oncall'); say('');
         if (!node.port.onmessage) node.port.onmessage = e => { if (ws?.readyState !== 1) return; const f = e.data; if (!sources.length && f.reduce((s, x) => s + x * x, 0) > 320 * 0.015 ** 2) voiceAt = Date.now(); const pcm = new Uint8Array(f.length * 2), v = new DataView(pcm.buffer);
           for (let i = 0; i < f.length; i++) v.setInt16(i * 2, Math.max(-1, Math.min(1, f[i])) * 32767 | 0, true);
           ws.send(JSON.stringify({realtimeInput: {audio: {mimeType: 'audio/pcm;rate=16000', data: b64(pcm)}}})) };
         tries = 0;
         if (!resumed && carryOn) { carryOn = false; ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: '(The line dropped for a moment and came back. Do not greet again: carry on exactly where you were.)'}]}], turnComplete: true}})) }
-        else if (!resumed) ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: walkedIn ? '(Kamal just walked into the Den. He has not looked at a screen or pressed anything. Greet him by name in one short warm line, then tell him the one thing that matters most right now and start on it.)' : '(Kamal just picked up. Greet him in one short line, then start on what matters most.)'}]}], turnComplete: true}}));
+        else if (!resumed) ws.send(JSON.stringify({clientContent: {turns: [{role: 'user', parts: [{text: COACH ? '(Kamal just pressed Start for a workout. No greeting: say your first words from the note now.)' : walkedIn ? '(Kamal just walked into the Den. He has not looked at a screen or pressed anything. Greet him by name in one short warm line, then tell him the one thing that matters most right now and start on it.)' : '(Kamal just picked up. Greet him in one short line, then start on what matters most.)'}]}], turnComplete: true}}));
         clearInterval(timer); timer = setInterval(updates, 1000);
         if (!polling) fetch('/api/one?after=999999999&d=0').then(r => r.json()).then(r => { cursor = r.stream?.at(-1)?.id || (typeof last !== 'undefined' ? last : 0); pollClaude() }).catch(() => pollClaude());
         return;
@@ -248,6 +270,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
     };
     const mine = ws;
     ws.onclose = e => { if (ws !== mine) return;
+      if (!ready && r.free) { if (!r.token) return endCall(true); ws = null; return connect({...r, free: null}, sys) }
       // Gemini's quota is used up: say so plainly instead of dropping the call silently
       if (/quota|credits|spending cap/i.test(e.reason || '')) { endCall(true); setTimeout(() => say(/spending cap/i.test(e.reason) ? "The voice has hit its monthly spending cap at Google, so I can't take calls until you raise it in AI Studio (Spend) or the month ends." : /credits/i.test(e.reason) ? "Gemini's prepaid credits for the voice ran out, so I can't take calls until they're topped up in AI Studio." : "Gemini's voice quota is used up for today, so I can't take calls. It comes back after 1:30 PM.", 15000), 600); return }
       if (/not found|expired/i.test(e.reason || '')) handle = null;  // the old session is gone: start a fresh one
@@ -281,7 +304,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
   window.callPick = id => { window.showChat?.(id); const t = deskById(id)?.title || threads[id]?.name || ''; window.tellCall(`(Kamal clicked the chat "${t}" [${id}] on his screen. Switch to it now: one line on where it stands and what you suggest.)`) };
 
   // Claude's background answers: its ui blocks pop up at once, its words wait for the next pause
-  let cursor = 0, polling = null, fromClaude = [], linked = new Set(), watching = {}, timeNoted = 0;
+  let checkins = [], cursor = 0, polling = null, fromClaude = [], linked = new Set(), watching = {}, timeNoted = 0;
   async function watch(id, title) { const n = ((await (await fetch('/api/one/desktop/' + encodeURIComponent(id))).json().catch(() => ({}))).turns || []).length; watching[id] = {n, title, last: ''} }
   async function pollClaude() {
     if (!ws) return;
@@ -319,7 +342,7 @@ ${list.filter(needsHim).map(line).join('\n') || '(nothing right now)'}${named('T
   function endCall(dropped) {
     walkedIn = false;
     if (!ws && !mic) return;
-    const w = ws; ws = null; handle = null; clearInterval(timer); clearTimeout(polling); polling = null; fromClaude = [];
+    const w = ws; ws = null; handle = null; clearInterval(timer); checkins.forEach(clearTimeout); checkins = []; clearTimeout(polling); polling = null; fromClaude = [];
     try { w?.close() } catch {}
     stopPlayback(); mic?.getTracks().forEach(t => t.stop()); mic = null;
     try { ctx?.close() } catch {}
